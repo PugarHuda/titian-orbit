@@ -5,7 +5,7 @@
 > in [PugarHuda/titian](https://github.com/PugarHuda/titian) and runs at https://titian-six.vercel.app while it is judged).
 > Everything after that tag in this repository is new work for Orbit.
 
-[![ci](https://github.com/PugarHuda/titian/actions/workflows/ci.yml/badge.svg)](https://github.com/PugarHuda/titian/actions/workflows/ci.yml)
+[![ci](https://github.com/PugarHuda/titian-orbit/actions/workflows/ci.yml/badge.svg)](https://github.com/PugarHuda/titian-orbit/actions/workflows/ci.yml)
 [![live: SDF anchor tests + wallet journeys](https://github.com/PugarHuda/titian/actions/workflows/live.yml/badge.svg)](https://github.com/PugarHuda/titian/actions/workflows/live.yml)
 
 **Get USDC with the bank app you already use.** Titian is a peer-to-peer USDC anchor on Stellar. Sellers lock USDC in
