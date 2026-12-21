@@ -41,6 +41,20 @@ export async function forwardFee(domain: number): Promise<bigint> {
   return BigInt(Math.ceil(high)) * 10n + 10_000n;
 }
 
+/** Inbound (EVM -> Stellar) fast-transfer quote: the burn's minFinalityThreshold and maxFee for
+ *  `amount` (6-decimal units). Iris charges fast transfers a fee in bps; a source with no fast
+ *  row (or a 0-bps standard one only) gets null, and the burn stays standard (2000, no fee). */
+export async function fastBurn(source: number, amount: bigint): Promise<{ finality: number; maxFee: bigint } | null> {
+  if (!SOURCES[source]) throw new Error("unsupported source chain");
+  const r = await fetch(`${IRIS}/v2/burn/USDC/fees/${source}/${STELLAR_DOMAIN}`, { cache: "no-store" });
+  if (!r.ok) throw new Error(`Iris fee quote: ${r.status}`);
+  const rows = (await r.json()) as { finalityThreshold: number; minimumFee: number }[];
+  const fast = rows.find((x) => x.finalityThreshold <= 1000);
+  if (!fast) return null;
+  // bps may be fractional; round up and add one unit so a quote tick cannot reject the burn
+  return { finality: fast.finalityThreshold, maxFee: (amount * BigInt(Math.ceil(fast.minimumFee * 100))) / 1_000_000n + 1n };
+}
+
 /** The unsigned `set_destination` transaction (simulated, as XDR) for the buyer's wallet to sign
  *  and send. The buyer also names CCTP_HOOK as the order's hook with the escrow's `set_hook`. */
 export async function setDestinationTx(buyer: string, intentId: bigint, domain: number, evm: string): Promise<string> {

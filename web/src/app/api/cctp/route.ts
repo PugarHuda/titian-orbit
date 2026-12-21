@@ -10,7 +10,7 @@
 //   (no one's signature needed), so a wallet with no XLM receives it too.
 import { connection } from "next/server";
 import { CCTP_HOOK } from "@/lib/config";
-import { DOMAINS, burnStatus, forwardFee, hookConfig, inboundMessage, mintCall, routeCalls, setDestinationTx } from "@/lib/cctp";
+import { DOMAINS, burnStatus, fastBurn, forwardFee, hookConfig, inboundMessage, mintCall, routeCalls, setDestinationTx } from "@/lib/cctp";
 import { prepareCalls, sendCalls } from "@/lib/authrelay";
 import { anchorKeypair, verifyJwt } from "@/lib/anchor";
 import { fail, ipOf, isAccount, json, limited } from "@/lib/http";
@@ -26,6 +26,12 @@ export async function GET(req: Request) {
       if (!/^0x[0-9a-fA-F]{64}$/.test(q.get("burn")!)) return fail("burn must be an EVM transaction hash (0x and 64 hex characters)");
       const { message: _m, attestation, ...rest } = await inboundMessage(Number(q.get("from")), q.get("burn")!);
       return json({ ...rest, attested: !!attestation });
+    }
+    if (q.has("fast")) {
+      // a fast-transfer quote for an inbound burn: what the browser's burn should set
+      if (!/^\d{1,15}$/.test(q.get("amount") ?? "")) return fail("amount must be in USDC's 6-decimal units");
+      const f = await fastBurn(Number(q.get("fast")), BigInt(q.get("amount")!));
+      return json(f ? { finality: f.finality, maxFee: f.maxFee.toString() } : { finality: 2000, maxFee: "0" });
     }
     if (tx != null) {
       if (!/^[0-9a-fA-F]{64}$/.test(tx)) return fail("tx must be a Stellar transaction hash");

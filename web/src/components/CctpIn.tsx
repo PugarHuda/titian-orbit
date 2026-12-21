@@ -7,7 +7,7 @@ import { EXPERT } from "@/lib/config";
 
 type Src = { domain: number; name: string; chainId: number; rpc: string; usdc: string; tx: string; native: { name: string; symbol: string; decimals: number } };
 
-async function burnFromWallet(src: Src, amount: string, recipient: string): Promise<string> {
+async function burnFromWallet(src: Src, amount: string, recipient: string, fast: boolean): Promise<string> {
   const { BrowserProvider, Contract, parseUnits } = await import("ethers");
   const { TOKEN_MESSENGER, forwardHookData, forwarderBytes32 } = await import("@/lib/cctp");
   const eth = (window as unknown as { ethereum?: { request: (a: { method: string; params?: unknown[] }) => Promise<unknown> } }).ethereum;
@@ -23,14 +23,21 @@ async function burnFromWallet(src: Src, amount: string, recipient: string): Prom
   const units = parseUnits(amount, 6);
   await (await new Contract(src.usdc, ["function approve(address,uint256) returns (bool)"], signer).approve(TOKEN_MESSENGER, units)).wait();
   const tm = new Contract(TOKEN_MESSENGER, ["function depositForBurnWithHook(uint256,uint32,bytes32,address,bytes32,uint256,uint32,bytes)"], signer);
-  // standard finality (2000) carries no CCTP fee
-  const r = await (await tm.depositForBurnWithHook(units, 27, forwarderBytes32(), src.usdc, forwarderBytes32(), 0, 2000, forwardHookData(recipient))).wait();
+  // standard finality (2000) carries no CCTP fee; a fast transfer (soft finality) pays Iris's quote
+  let finality = 2000, maxFee = 0n;
+  if (fast) {
+    const q = await (await fetch(`/api/cctp?fast=${src.domain}&amount=${units}`)).json();
+    if (q.error) throw new Error(q.error);
+    finality = q.finality; maxFee = BigInt(q.maxFee);
+  }
+  const r = await (await tm.depositForBurnWithHook(units, 27, forwarderBytes32(), src.usdc, forwarderBytes32(), maxFee, finality, forwardHookData(recipient))).wait();
   return r!.hash as string;
 }
 
 export function CctpIn() {
   const [domain, setDomain] = useState(26);
   const [amount, setAmount] = useState("5");
+  const [fast, setFast] = useState(false);
   const [recipient, setRecipient] = useState("");
   const [burn, setBurn] = useState("");
   const [step, setStep] = useState("");
@@ -64,7 +71,7 @@ export function CctpIn() {
       let hash = burn.trim();
       if (withWallet) {
         setStep("Confirm the approval and the burn in your EVM wallet…");
-        hash = await burnFromWallet(await sources(), amount, recipient.trim());
+        hash = await burnFromWallet(await sources(), amount, recipient.trim(), fast);
         setBurn(hash);
       }
       await finish(hash);
@@ -99,6 +106,10 @@ export function CctpIn() {
           <input id="cin-amt" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))} disabled={busy} />
         </div>
       </div>
+      <label className="sub">
+        <input type="checkbox" checked={fast} onChange={(e) => setFast(e.target.checked)} disabled={busy} /> Fast transfer: Circle attests
+        at soft finality for a small fee (Iris&apos;s quote); off, it waits for hard finality and costs nothing
+      </label>
       <button type="button" className="btn light wide mt" disabled={busy || !okRecipient || !(Number(amount) > 0)} onClick={() => go(true)}>
         {step || `Burn ${amount} USDC with my EVM wallet`}
       </button>
