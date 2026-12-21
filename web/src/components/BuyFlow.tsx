@@ -460,6 +460,7 @@ export function BuyFlow({
                   </div>
                 </>
               )}
+              {session && /^C[A-Z2-7]{55}$/.test(account) && !fixedAccount && <RecoveryKey account={account} />}
               {testSecret && (
                 <p className="secret">
                   Test wallet ready: 0 XLM, with a USDC trustline whose reserve Titian paid. Secret key, to import it elsewhere: <code>{testSecret}</code>
@@ -654,5 +655,35 @@ export function BuyFlow({
         </aside>
       )}
     </div>
+  );
+}
+
+/** A passkey wallet's way back if the device is lost: a Stellar account the buyer holds elsewhere
+ *  (Freighter, a hardware wallet) gets a context rule of its own on the wallet. */
+function RecoveryKey({ account }: { account: string }) {
+  const [g, setG] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [hash, setHash] = useState("");
+  const [err, setErr] = useState("");
+  async function add() {
+    setBusy(true); setErr("");
+    try {
+      const { addRecoveryKey } = await import("@/lib/smartwallet");
+      setHash(await addRecoveryKey(account, g));
+    } catch (e) { setErr((e as Error).message); }
+    setBusy(false);
+  }
+  if (hash) return <p className="sub">Recovery key added: <a href={`${EXPERT}/tx/${hash}`} target="_blank" rel="noreferrer" className="dot">on Stellar Expert</a></p>;
+  return (
+    <details className="card mt">
+      <summary>Lose this device, keep the wallet: add a recovery key</summary>
+      <p className="sub">
+        A Stellar account you hold elsewhere (Freighter, a hardware wallet) gets its own rule on this wallet, so it can sign
+        for it, and add a new passkey, if this one is lost. Your passkey approves the change; Titian pays the fee.
+      </p>
+      <input placeholder="G… account you control" value={g} onChange={(e) => setG(e.target.value.trim())} disabled={busy} />
+      <button type="button" className="btn light wide" disabled={busy || !/^G[A-Z2-7]{55}$/.test(g)} onClick={add}>{busy ? "Confirm with your passkey…" : "Add it"}</button>
+      {err && <p className="err">{err}</p>}
+    </details>
   );
 }

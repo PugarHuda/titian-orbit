@@ -67,3 +67,20 @@ export async function passkeySignIn(account: string): Promise<string> {
   if (!r.ok) throw new Error(j.error ?? "sign-in failed");
   return j.token;
 }
+
+/** Recovery: a Stellar account (G…) the buyer holds elsewhere becomes a second Default context rule
+ *  of its own, so it can act for the wallet if the passkey is lost (it can add a new passkey).
+ *  Not rule 0: a rule with no policy needs all its signers, so that would lock the passkey out.
+ *  The passkey signs the change through rule 0; the anchor relays it (/api/smartwallet). */
+export async function addRecoveryKey(account: string, recovery: string): Promise<string> {
+  const { createDefaultContext, createDelegatedSigner } = await import("smart-account-kit");
+  const k = getKit();
+  const w = await k.connectWallet().catch(() => null);
+  if (w?.contractId !== account) throw new Error("open this wallet with its passkey first");
+  const tx = await k.signAdmin(await k.rules.add(createDefaultContext(), "Recovery key", [createDelegatedSigner(recovery)], new Map()), { resolveContextRuleIds: () => [0] });
+  const op = tx.built!.operations[0] as unknown as { func: xdr.HostFunction; auth?: xdr.SorobanAuthorizationEntry[] };
+  const r = await fetch("/api/smartwallet", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ func: op.func.toXDR("base64"), auth: (op.auth ?? []).map((a) => a.toXDR("base64")) }) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error ?? "the recovery key could not be added");
+  return j.hash;
+}

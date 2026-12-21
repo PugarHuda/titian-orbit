@@ -2,7 +2,9 @@
 // with the anchor paying the fee, so a buyer needs no wallet app and no XLM. The browser sends the
 // kit's relayer payload `{ func, auth }`; the anchor submits it only if the host function creates a
 // contract from the accepted smart-account WASM and every authorization entry covers exactly that
-// deployment, so its fee-paying signature can never carry any other call.
+// deployment, so its fee-paying signature can never carry any other call. It also relays one
+// call for such a wallet: add_context_rule (a recovery key), authorized by the wallet alone.
+import { createHash } from "node:crypto";
 import { Address, Operation, TransactionBuilder, rpc, xdr } from "@stellar/stellar-sdk";
 import { anchorKeypair } from "@/lib/anchor";
 import { fail, ipOf, json, limited } from "@/lib/http";
@@ -23,20 +25,42 @@ export async function POST(req: Request) {
     // ContractExecutable::Wasm is a 4-byte tag then the 32-byte hash
     return c && c.executable.type === "contractExecutableWasm" ? Buffer.from(c.executable.toXDR()).subarray(4).toString("hex") : null;
   };
-  if (wasmOf(func) !== SMART_ACCOUNT_WASM) return fail("only a smart-account deployment can be sponsored here");
-  const same = Buffer.from(func.toXDR()).subarray(4); // the CreateContractArgsV2 body
-  for (const e of auth) {
-    const f = e.rootInvocation.function;
-    if (e.rootInvocation.subInvocations.length || wasmOf(f) !== SMART_ACCOUNT_WASM || !Buffer.from(f.toXDR()).subarray(4).equals(same)) {
-      return fail("the authorization does not match the deployment");
-    }
-    const c = e.credentials;
-    const cred = "addressV2" in c ? c.addressV2 : "address" in c ? c.address : null;
-    if (!cred || Address.fromScAddress(cred.address).toString() === anchorKeypair().publicKey()) return fail("unexpected authorization");
-  }
-
   const anchor = anchorKeypair();
   const server = new rpc.Server(RPC_URL);
+  const credOf = (e: xdr.SorobanAuthorizationEntry) => {
+    const c = e.credentials;
+    const cred = "addressV2" in c ? c.addressV2 : "address" in c ? c.address : null;
+    return cred ? Address.fromScAddress(cred.address).toString() : null;
+  };
+  const same = Buffer.from(func.toXDR()).subarray(4); // the host function's body, without its tag
+  if ("invokeContract" in func) {
+    // the other call sponsored here: a wallet of ours adding a recovery rule (add_context_rule),
+    // authorized by the wallet itself and nothing else
+    const call = func.invokeContract;
+    const wallet = Address.fromScAddress(call.contractAddress).toString();
+    if (call.functionName.toString() !== "add_context_rule") return fail("only a recovery rule can be sponsored for a wallet");
+    if (!auth.length) return fail("the wallet must authorize the change");
+    for (const e of auth) {
+      const f = e.rootInvocation.function;
+      if (e.rootInvocation.subInvocations.length || credOf(e) !== wallet || !Buffer.from(f.toXDR()).subarray(4).equals(same)) return fail("the authorization does not match the change");
+    }
+    try {
+      const code = await server.getContractWasmByContractId(wallet);
+      if (createHash("sha256").update(code).digest("hex") !== SMART_ACCOUNT_WASM) return fail("not a Titian passkey wallet");
+    } catch {
+      return fail("not a Titian passkey wallet");
+    }
+  } else {
+    if (wasmOf(func) !== SMART_ACCOUNT_WASM) return fail("only a smart-account deployment can be sponsored here");
+    for (const e of auth) {
+      const f = e.rootInvocation.function;
+      if (e.rootInvocation.subInvocations.length || wasmOf(f) !== SMART_ACCOUNT_WASM || !Buffer.from(f.toXDR()).subarray(4).equals(same)) {
+        return fail("the authorization does not match the deployment");
+      }
+      if (!credOf(e) || credOf(e) === anchor.publicKey()) return fail("unexpected authorization");
+    }
+  }
+
   try {
     const tx = new TransactionBuilder(await server.getAccount(anchor.publicKey()), { fee: "1000000", networkPassphrase: PASSPHRASE })
       .addOperation(Operation.invokeHostFunction({ func, auth })).setTimeout(60).build();
@@ -48,7 +72,7 @@ export async function POST(req: Request) {
     if (sent.status === "ERROR") return fail("the network did not accept the deployment");
     let got = await server.getTransaction(sent.hash);
     for (let n = 0; got.status === "NOT_FOUND" && n < 40; n++) { await new Promise((s) => setTimeout(s, 1000)); got = await server.getTransaction(sent.hash); }
-    if (got.status !== "SUCCESS") return fail(`the deployment failed on-chain (${sent.hash})`);
+    if (got.status !== "SUCCESS") return fail(`the transaction failed on-chain (${sent.hash})`);
     return json({ hash: sent.hash, ledger: got.ledger });
   } catch (e) {
     return fail((e as Error).message);
