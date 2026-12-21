@@ -18,7 +18,7 @@ export default async function Withdraw({ searchParams }: { searchParams: Promise
           <p className="lede" suppressHydrationWarning data-i18n={token ? "" : "withdrawLede"}>
             {token
               ? "Start the withdrawal again from your wallet to get a fresh link."
-              : "A Stellar wallet that supports SEP-24 opens this page when you withdraw USDC through titian-six.vercel.app. Your USDC becomes a cash-out offer in the escrow; a local buyer pays your bank, proves it, and takes it. Nobody holds your USDC in between."}
+              : "A Stellar wallet that supports SEP-24 opens this page when you withdraw USDC through Titian. Your USDC becomes a cash-out offer in the escrow; a local buyer pays your bank, proves it, and takes it. Nobody holds your USDC in between."}
           </p>
         </div>
         <WithdrawDemo />
