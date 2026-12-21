@@ -2,7 +2,7 @@
 // their order's hook (`set_hook` on the escrow) and signs `set_destination` here; at settlement it
 // burns the USDC through Circle CCTP and Circle's forwarding service mints it on the destination
 // chain. Iris (Circle's attestation API) reports the burn by the Stellar tx hash of the settlement.
-import { Address, Contract, contract, nativeToScVal } from "@stellar/stellar-sdk";
+import { Address, Contract, StrKey, contract, nativeToScVal } from "@stellar/stellar-sdk";
 import type { Call } from "./authrelay.ts";
 import { CCTP_HOOK, CONTRACT_ID, PASSPHRASE, RPC_URL } from "./config.ts";
 
@@ -111,4 +111,81 @@ export function routeCalls(r: Route): Record<string, Call> {
         nativeToScVal(evmToBytes32(r.evm)), nativeToScVal(r.maxFee, { type: "i128" })),
     },
   };
+}
+
+// --- Inbound: USDC from Base Sepolia or Arc into a Stellar account (a seller funding offers) --------
+// CCTP cannot tell a Stellar account from a contract, so a burn towards Stellar mints into Circle's
+// CctpForwarder, which pays the Stellar address written in the burn's hook data. Its
+// `mint_and_forward(message, attestation)` needs no one's signature, so Titian's anchor can submit
+// it for a wallet with no XLM.
+
+/** Circle's CctpForwarder on Stellar testnet (its TokenMessengerMinter is the one the hook uses). */
+export const FORWARDER = "CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ";
+/** CCTP v2 TokenMessenger, the same address on Base Sepolia and Arc Testnet. */
+export const TOKEN_MESSENGER = "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA";
+/** Where a burn towards Stellar can start. Arc pays gas in USDC, so a wallet holding only USDC can burn. */
+export const SOURCES: Record<number, { name: string; chainId: number; rpc: string; usdc: string; tx: string }> = {
+  6: { name: "Base Sepolia", chainId: 84532, rpc: "https://sepolia.base.org", usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e", tx: "https://sepolia.basescan.org/tx/" },
+  26: { name: "Arc Testnet", chainId: 5042002, rpc: "https://rpc.testnet.arc.network", usdc: "0x3600000000000000000000000000000000000000", tx: "https://testnet.arcscan.app/tx/" },
+};
+
+/** The forwarder as a CCTP address: its 32-byte contract id, as 0x hex (mintRecipient and destinationCaller). */
+export const forwarderBytes32 = () => "0x" + Buffer.from(StrKey.decodeContract(FORWARDER)).toString("hex");
+
+/** The forwarder's hook data: 24 zero bytes, version 0 and the strkey's length (u32, big-endian), then the strkey. */
+export function forwardHookData(recipient: string): Buffer {
+  if (!StrKey.isValidEd25519PublicKey(recipient) && !StrKey.isValidContract(recipient) && !StrKey.isValidMed25519PublicKey(recipient)) {
+    throw new Error("the Stellar recipient must be a G, C or M address");
+  }
+  const head = Buffer.alloc(32);
+  head.writeUInt32BE(recipient.length, 28);
+  return Buffer.concat([head, Buffer.from(recipient, "utf8")]);
+}
+
+/** The Stellar address a forwarder hook data pays, or null if it is not one. */
+export function hookRecipient(hex: string | undefined): string | null {
+  const b = Buffer.from((hex ?? "").replace(/^0x/, ""), "hex");
+  if (b.length < 32 || b.subarray(0, 28).some((x) => x !== 0)) return null;
+  const s = b.subarray(32, 32 + b.readUInt32BE(28)).toString("utf8");
+  return StrKey.isValidEd25519PublicKey(s) || StrKey.isValidContract(s) || StrKey.isValidMed25519PublicKey(s) ? s : null;
+}
+
+export type Inbound = { status: string; message?: string; attestation?: string; recipient?: string | null; amount?: string; feeExecuted?: string };
+
+/** A burn towards Stellar, by its source chain and transaction hash: Iris's message and attestation.
+ *  Throws if the burn does not mint through the forwarder on Stellar. */
+export async function inboundMessage(source: number, txHash: string): Promise<Inbound> {
+  if (!SOURCES[source]) throw new Error("unsupported source chain");
+  const r = await fetch(`${IRIS}/v2/messages/${source}?transactionHash=${txHash.toLowerCase()}`, { cache: "no-store" });
+  if (r.status === 404) return { status: "pending" };
+  if (!r.ok) throw new Error(`Iris: ${r.status}`);
+  const m = ((await r.json()) as { messages?: InboundMessage[] }).messages?.[0];
+  if (!m) return { status: "pending" };
+  const d = m.decodedMessage, body = d?.decodedMessageBody;
+  if (d && String(d.destinationDomain) !== String(STELLAR_DOMAIN)) throw new Error("this burn does not go to Stellar");
+  const fwd = forwarderBytes32().toLowerCase();
+  if (body && (body.mintRecipient?.toLowerCase() !== fwd || d?.destinationCaller?.toLowerCase() !== fwd)) {
+    throw new Error("this burn does not mint through Circle's forwarder, so it cannot be completed on Stellar");
+  }
+  return {
+    status: m.status,
+    message: m.message,
+    attestation: m.status === "complete" ? m.attestation : undefined,
+    recipient: hookRecipient(body?.hookData),
+    amount: body?.amount,
+    feeExecuted: body?.feeExecuted,
+  };
+}
+
+type InboundMessage = {
+  status: string;
+  message?: string;
+  attestation?: string;
+  decodedMessage?: { destinationDomain?: string; destinationCaller?: string; decodedMessageBody?: { mintRecipient?: string; amount?: string; feeExecuted?: string; hookData?: string } };
+};
+
+/** `mint_and_forward` on the forwarder, for anyone to submit. */
+export function mintCall(message: string, attestation: string): Call {
+  const bytes = (h: string) => nativeToScVal(Buffer.from(h.replace(/^0x/, ""), "hex"));
+  return { contract: FORWARDER, fn: "mint_and_forward", op: new Contract(FORWARDER).call("mint_and_forward", bytes(message), bytes(attestation)) };
 }

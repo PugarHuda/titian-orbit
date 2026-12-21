@@ -4,9 +4,13 @@
 // POST {step: "prepare" | "send", token, intentId, domain, evm, ...}: the same route for a wallet with no XLM.
 //   prepare returns the authorization entries the buyer signs; send attaches them to calls the
 //   server builds itself and the anchor submits them (set_hook on the escrow, set_destination here).
+// Inbound (USDC from Base Sepolia or Arc into a Stellar account, through Circle's forwarder):
+// GET ?from=<6|26>&burn=<0x tx hash>: the burn as Iris sees it, and the Stellar address it pays.
+// POST {step: "mint", from, burn}: once Iris has attested it, the anchor submits `mint_and_forward`
+//   (no one's signature needed), so a wallet with no XLM receives it too.
 import { connection } from "next/server";
 import { CCTP_HOOK } from "@/lib/config";
-import { DOMAINS, burnStatus, forwardFee, hookConfig, routeCalls, setDestinationTx } from "@/lib/cctp";
+import { DOMAINS, burnStatus, forwardFee, hookConfig, inboundMessage, mintCall, routeCalls, setDestinationTx } from "@/lib/cctp";
 import { prepareCalls, sendCalls } from "@/lib/authrelay";
 import { anchorKeypair, verifyJwt } from "@/lib/anchor";
 import { fail, ipOf, isAccount, json, limited } from "@/lib/http";
@@ -15,8 +19,14 @@ import { contractError, intentView } from "@/lib/relay";
 export async function GET(req: Request) {
   await connection();
   if (await limited(`cctp:${ipOf(req)}`, 120, 600)) return fail("too many requests from here: try again in a few minutes", 429);
-  const tx = new URL(req.url).searchParams.get("tx");
+  const q = new URL(req.url).searchParams;
+  const tx = q.get("tx");
   try {
+    if (q.has("burn")) {
+      if (!/^0x[0-9a-fA-F]{64}$/.test(q.get("burn")!)) return fail("burn must be an EVM transaction hash (0x and 64 hex characters)");
+      const { message: _m, attestation, ...rest } = await inboundMessage(Number(q.get("from")), q.get("burn")!);
+      return json({ ...rest, attested: !!attestation });
+    }
     if (tx != null) {
       if (!/^[0-9a-fA-F]{64}$/.test(tx)) return fail("tx must be a Stellar transaction hash");
       return json(await burnStatus(tx));
@@ -36,6 +46,7 @@ export async function POST(req: Request) {
   if (await limited(`cctpb:${ipOf(req)}`, 30, 600)) return fail("too many requests from here: try again in a few minutes", 429);
   const b = await req.json().catch(() => ({}));
   if (b.step === "prepare" || b.step === "send") return relayed(b);
+  if (b.step === "mint") return mint(b);
   if (!isAccount(b.buyer)) return fail("buyer must be a Stellar account");
   if (!/^\d+$/.test(String(b.intentId ?? ""))) return fail("intentId must be an order number");
   try {
@@ -69,5 +80,19 @@ async function relayed(b: { step: string; token?: string; intentId?: unknown; do
     return json(await sendCalls(anchorKeypair(), t.sub, routeCalls(route), { hook: b.hook ?? [], dest: b.dest ?? [] }));
   } catch (e) {
     return fail(contractError(e));
+  }
+}
+
+async function mint(b: { from?: unknown; burn?: unknown }) {
+  if (!/^0x[0-9a-fA-F]{64}$/.test(String(b.burn ?? ""))) return fail("burn must be an EVM transaction hash (0x and 64 hex characters)");
+  try {
+    const m = await inboundMessage(Number(b.from), String(b.burn));
+    if (!m.message || !m.attestation) return fail("Circle has not attested this burn yet: try again in a minute", 409);
+    const { mint: hash } = await sendCalls(anchorKeypair(), "", { mint: mintCall(m.message, m.attestation) }, {});
+    return json({ hash, recipient: m.recipient, amount: m.amount });
+  } catch (e) {
+    const s = contractError(e);
+    // MessageTransmitter refuses a message whose nonce it has already used
+    return fail(/nonce|already|used/i.test(s) ? "this burn was already completed on Stellar" : s);
   }
 }
