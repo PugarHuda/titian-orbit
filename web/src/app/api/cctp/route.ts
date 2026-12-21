@@ -92,7 +92,7 @@ async function mint(b: { from?: unknown; burn?: unknown }) {
     return json({ hash, recipient: m.recipient, amount: m.amount });
   } catch (e) {
     const s = contractError(e);
-    // MessageTransmitter refuses a message whose nonce it has already used
-    return fail(/nonce|already|used/i.test(s) ? "this burn was already completed on Stellar" : s);
+    // MessageTransmitter's NonceAlreadyUsed (6908): the message was already received
+    return fail(/#6908\b/.test(s) ? "this burn was already completed on Stellar" : s);
   }
 }

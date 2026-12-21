@@ -27,6 +27,7 @@ anchor, printing a link for each step. It also runs in [`live.yml`](.github/work
 |---|---|---|---|
 | 17 | A buyer can pay by bank and receive the USDC on Base: the escrow's settlement burns it through Circle CCTP and Circle mints it on Base Sepolia | `on_settle` in [`contracts/cctp-hook/src/lib.rs`](contracts/cctp-hook/src/lib.rs); settlement [`e51cd5db…`](https://stellar.expert/explorer/testnet/tx/e51cd5db8c140f63d5df723ef950e28403f3e034375e9d8fa415b0953e10c1bb), Base Sepolia mint [`0x38689e69…`](https://sepolia.basescan.org/tx/0x38689e690d6054b96e04dfc1fa2c80ad5a8ac9633827af75aea3dd847f21c269); `cd web && npm run cctp` replays it | v1.5 |
 | 18 | Only the escrow can make the hook burn, and without a destination the buyer is paid on Stellar as before | `cargo test -p titian-cctp-hook` (5 tests) | v1.5 |
+| 25 | USDC burned on Arc (or Base) towards Stellar reaches a Stellar account: Circle's CctpForwarder mints it, and Titian's anchor submits the `mint_and_forward` | Arc burn [`0xd2ecb42d…`](https://testnet.arcscan.app/tx/0xd2ecb42d4f681d424ae386a198a16ec196e661621b997b59f5c36d9897eb7580), Stellar [`1c00ea63…`](https://stellar.expert/explorer/testnet/tx/1c00ea635539d78adc2c2a0aafa7dd498c6c9f2cf13b40196fb66232da27fe50); `cd web && npm run cctp:in` replays the round trip; `npm test` (`test/cctp-in.test.ts`: hook data, message bytes) | v1.5 |
 
 ## Anchor and wallets
 

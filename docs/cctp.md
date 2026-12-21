@@ -67,3 +67,36 @@ Then `set_escrow` went back to v1.4. Amount 1.0000003 USDC: the hook burned 1.00
 - `0x03Ef2038E5cd177f6d339bD947d34C3595bF8139` holds **4.933928 USDC** on Base Sepolia (4.9875 after the 0.25% fee, less Circle's forwarding fee).
 
 v1.4's `set_hook` refuses remittance orders (those with `onward` set), so this path is for buyers.
+
+## Inbound: USDC from Arc into a Stellar account (2026-12-21)
+
+How a seller who holds USDC on another chain funds their offers. CCTP cannot tell a Stellar account from a
+contract, so a burn towards Stellar (domain 27) mints into Circle's CctpForwarder
+[`CA66Q2WF…`](https://stellar.expert/explorer/testnet/contract/CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ)
+(its TokenMessengerMinter is the hook's `CDNG7HXA…`), which pays the address in the hook data.
+
+1. On Arc or Base Sepolia: `approve` the TokenMessenger `0x8FE6B999…2DAA`, then `depositForBurnWithHook(amount, 27,
+   forwarder, usdc, forwarder, 0, 2000, hookData)`. The forwarder is both `mintRecipient` and `destinationCaller`, as its
+   32-byte contract id. `hookData` is 24 zero bytes, version 0 and the strkey's length (u32, big-endian), then the
+   G…, C… or M… strkey. Standard finality (2000) carries no CCTP fee. Arc pays gas in USDC, so a wallet holding only USDC can burn.
+2. `GET /api/cctp?from=26&burn=<0x hash>` reads the message from Iris. The server checks the destination domain,
+   caller and mint recipient in the **message bytes** (`parseBurnMessage`), not in Iris's decoded copy.
+3. `POST /api/cctp {step: "mint", from, burn}`: once attested, the anchor submits `mint_and_forward(message,
+   attestation)`. It needs no one's signature, so a passkey wallet with no XLM receives it too. A second submit fails
+   with MessageTransmitter's `NonceAlreadyUsed` (#6908): "this burn was already completed on Stellar".
+
+`cd web && npm run cctp:in` plays a round trip with no keys and no faucet (about four minutes):
+
+- Order #22 on escrow v1.5, routed to Arc: `set_hook` [`c78d0a6c…`](https://stellar.expert/explorer/testnet/tx/c78d0a6c27da01826cf8a4d2182507350ecbbaa5659e335d3930be9407b2c1cf),
+  `set_destination` [`56eebd64…`](https://stellar.expert/explorer/testnet/tx/56eebd6426cfe5c61f6d9a4a74a20ae525f88da1567c981a5338281bf785521f),
+  settlement and burn [`bf6324ff…`](https://stellar.expert/explorer/testnet/tx/bf6324ff66f03018ce1ea10baf5237166e9de1609864f04207ae7b7ce26d62d7).
+- Arc mint by Circle's forwarder: [`0x445bfbdd…`](https://testnet.arcscan.app/tx/0x445bfbddc696856c7a6065ead887f0712b4b5d28077ee467f7121475922478e8).
+  The new EVM wallet `0xAc1Dc087…095A` holds 4.959315 USDC.
+- It burns 4.759315 back towards Stellar (keeping 0.2 for gas): [`0xd2ecb42d…`](https://testnet.arcscan.app/tx/0xd2ecb42d4f681d424ae386a198a16ec196e661621b997b59f5c36d9897eb7580).
+- Iris `complete`, fee executed 0. `mint_and_forward` by the anchor: [`1c00ea63…`](https://stellar.expert/explorer/testnet/tx/1c00ea635539d78adc2c2a0aafa7dd498c6c9f2cf13b40196fb66232da27fe50).
+  `GCYP3YIF…CLJY` holds **4.7593150 USDC** on Stellar.
+
+The Arc RPC defaults to `https://rpc.testnet.arc.network`; set `ARC_RPC` to use another. On `/sell`, **Bring USDC
+from Arc or Base** does steps 1–3 from an EVM wallet in the browser (MetaMask or similar), or completes a burn
+made elsewhere from its hash. It has not been clicked through with a real browser wallet: the round trip above uses the
+same calls from a script.
