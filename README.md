@@ -58,6 +58,8 @@ circuit verified on Soroban; the passkey wallet derives a Stellar key with WebAu
   [`v1.5.0`](https://github.com/PugarHuda/titian-orbit/releases/tag/v1.5.0), with `source_repo` in its metadata:
   `stellar contract fetch --id CAYBCZ5M… --network testnet -o x.wasm && sha256sum x.wasm`. New in v1.5:
   [docs/v15.md](docs/v15.md); played on testnet: [docs/v15-testnet.md](docs/v15-testnet.md).
+- Named in the Stellar Registry: contract `unverified/titian-ramp` → `CAYBCZ5M…`, WASM `titian-ramp@1.5.0` → `17b0e266…`
+  (https://testnet.rgstry.xyz/contracts/unverified/titian-ramp). Check it: `stellar registry fetch-contract-id unverified/titian-ramp --network testnet`.
 - The Build Your Bridge build's contract, v1.4 [`CAZOT6X7…`](https://stellar.expert/explorer/testnet/contract/CAZOT6X7PXNCGSGPYICAKTTIPWVBGZ6HJYROKKFMZXY2JQFUJRGM6JF4)
   (tag [`v1.4.0`](https://github.com/PugarHuda/titian/releases/tag/v1.4.0), attested), still serves titian-six.vercel.app.
 - Videos (recorded on the Build Your Bridge build, same product): 3:55 https://youtu.be/i2C5Jz8aRuI ·
