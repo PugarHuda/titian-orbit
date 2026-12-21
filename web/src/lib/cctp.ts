@@ -150,6 +150,26 @@ export function hookRecipient(hex: string | undefined): string | null {
   return StrKey.isValidEd25519PublicKey(s) || StrKey.isValidContract(s) || StrKey.isValidMed25519PublicKey(s) ? s : null;
 }
 
+/** The fields of a CCTP v2 burn message that decide where it lands, read from its bytes (the same
+ *  bytes the forwarder is given, so no decoded copy has to be trusted): the header is version,
+ *  source and destination domain (u32s), nonce, sender, recipient, destination caller (32 bytes
+ *  each), two u32 finality fields; the burn body is version (u32), burn token, mint recipient,
+ *  amount, sender, max fee, fee executed, expiration (32 bytes each), then the hook data. */
+export function parseBurnMessage(hex: string) {
+  const m = Buffer.from(hex.replace(/^0x/, ""), "hex");
+  if (m.length < 148 + 228) throw new Error("not a CCTP burn message");
+  const b = m.subarray(148);
+  const h32 = (buf: Buffer, at: number) => "0x" + buf.subarray(at, at + 32).toString("hex");
+  return {
+    destinationDomain: m.readUInt32BE(8),
+    destinationCaller: h32(m, 108),
+    mintRecipient: h32(b, 36),
+    amount: BigInt(h32(b, 68)).toString(),
+    feeExecuted: BigInt(h32(b, 164)).toString(),
+    hookData: "0x" + b.subarray(228).toString("hex"),
+  };
+}
+
 export type Inbound = { status: string; message?: string; attestation?: string; recipient?: string | null; amount?: string; feeExecuted?: string };
 
 /** A burn towards Stellar, by its source chain and transaction hash: Iris's message and attestation.
@@ -159,30 +179,23 @@ export async function inboundMessage(source: number, txHash: string): Promise<In
   const r = await fetch(`${IRIS}/v2/messages/${source}?transactionHash=${txHash.toLowerCase()}`, { cache: "no-store" });
   if (r.status === 404) return { status: "pending" };
   if (!r.ok) throw new Error(`Iris: ${r.status}`);
-  const m = ((await r.json()) as { messages?: InboundMessage[] }).messages?.[0];
-  if (!m) return { status: "pending" };
-  const d = m.decodedMessage, body = d?.decodedMessageBody;
-  if (d && String(d.destinationDomain) !== String(STELLAR_DOMAIN)) throw new Error("this burn does not go to Stellar");
-  const fwd = forwarderBytes32().toLowerCase();
-  if (body && (body.mintRecipient?.toLowerCase() !== fwd || d?.destinationCaller?.toLowerCase() !== fwd)) {
+  const m = ((await r.json()) as { messages?: { status: string; message?: string; attestation?: string }[] }).messages?.[0];
+  if (!m?.message || m.message === "0x") return { status: m?.status ?? "pending" };
+  const p = parseBurnMessage(m.message);
+  if (p.destinationDomain !== STELLAR_DOMAIN) throw new Error("this burn does not go to Stellar");
+  const fwd = forwarderBytes32();
+  if (p.mintRecipient !== fwd || p.destinationCaller !== fwd) {
     throw new Error("this burn does not mint through Circle's forwarder, so it cannot be completed on Stellar");
   }
   return {
     status: m.status,
     message: m.message,
     attestation: m.status === "complete" ? m.attestation : undefined,
-    recipient: hookRecipient(body?.hookData),
-    amount: body?.amount,
-    feeExecuted: body?.feeExecuted,
+    recipient: hookRecipient(p.hookData),
+    amount: p.amount,
+    feeExecuted: p.feeExecuted,
   };
 }
-
-type InboundMessage = {
-  status: string;
-  message?: string;
-  attestation?: string;
-  decodedMessage?: { destinationDomain?: string; destinationCaller?: string; decodedMessageBody?: { mintRecipient?: string; amount?: string; feeExecuted?: string; hookData?: string } };
-};
 
 /** `mint_and_forward` on the forwarder, for anyone to submit. */
 export function mintCall(message: string, attestation: string): Call {

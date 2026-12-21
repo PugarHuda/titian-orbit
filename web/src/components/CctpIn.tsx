@@ -1,0 +1,109 @@
+"use client";
+// "Bring USDC from Arc or Base": a seller burns USDC on an EVM chain through Circle CCTP towards
+// Stellar, minting through Circle's CctpForwarder to their Stellar address. Once Iris attests it,
+// Titian's anchor submits the forwarder's mint_and_forward, so the Stellar side needs no XLM.
+import { useState } from "react";
+import { EXPERT } from "@/lib/config";
+
+type Src = { domain: number; name: string; chainId: number; rpc: string; usdc: string; tx: string; native: { name: string; symbol: string; decimals: number } };
+
+async function burnFromWallet(src: Src, amount: string, recipient: string): Promise<string> {
+  const { BrowserProvider, Contract, parseUnits } = await import("ethers");
+  const { TOKEN_MESSENGER, forwardHookData, forwarderBytes32 } = await import("@/lib/cctp");
+  const eth = (window as unknown as { ethereum?: { request: (a: { method: string; params?: unknown[] }) => Promise<unknown> } }).ethereum;
+  if (!eth) throw new Error("No EVM wallet found in this browser (MetaMask or similar).");
+  await eth.request({ method: "eth_requestAccounts" });
+  const chainId = "0x" + src.chainId.toString(16);
+  try {
+    await eth.request({ method: "wallet_switchEthereumChain", params: [{ chainId }] });
+  } catch {
+    await eth.request({ method: "wallet_addEthereumChain", params: [{ chainId, chainName: src.name, rpcUrls: [src.rpc], nativeCurrency: src.native, blockExplorerUrls: [src.tx.replace(/\/tx\/$/, "")] }] });
+  }
+  const signer = await new BrowserProvider(eth).getSigner();
+  const units = parseUnits(amount, 6);
+  await (await new Contract(src.usdc, ["function approve(address,uint256) returns (bool)"], signer).approve(TOKEN_MESSENGER, units)).wait();
+  const tm = new Contract(TOKEN_MESSENGER, ["function depositForBurnWithHook(uint256,uint32,bytes32,address,bytes32,uint256,uint32,bytes)"], signer);
+  // standard finality (2000) carries no CCTP fee
+  const r = await (await tm.depositForBurnWithHook(units, 27, forwarderBytes32(), src.usdc, forwarderBytes32(), 0, 2000, forwardHookData(recipient))).wait();
+  return r!.hash as string;
+}
+
+export function CctpIn() {
+  const [domain, setDomain] = useState(26);
+  const [amount, setAmount] = useState("5");
+  const [recipient, setRecipient] = useState("");
+  const [burn, setBurn] = useState("");
+  const [step, setStep] = useState("");
+  const [err, setErr] = useState("");
+  const [done, setDone] = useState<{ hash: string; amount?: string } | null>(null);
+
+  async function sources(): Promise<Src> {
+    const { SOURCES } = await import("@/lib/cctp");
+    const s = SOURCES[domain];
+    return { domain, ...s, native: domain === 26 ? { name: "USDC", symbol: "USDC", decimals: 18 } : { name: "Ether", symbol: "ETH", decimals: 18 } };
+  }
+
+  async function finish(hash: string) {
+    setStep("Circle is attesting the burn (a minute or two)…");
+    for (let t = 0; t < 90; t++) {
+      const s = await (await fetch(`/api/cctp?from=${domain}&burn=${hash}`)).json();
+      if (s.error) throw new Error(s.error);
+      if (s.attested) break;
+      await new Promise((r) => setTimeout(r, 8000));
+    }
+    setStep("Completing it on Stellar…");
+    const r = await fetch("/api/cctp", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ step: "mint", from: domain, burn: hash }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error);
+    setDone(j);
+  }
+
+  async function go(withWallet: boolean) {
+    setErr(""); setDone(null);
+    try {
+      let hash = burn.trim();
+      if (withWallet) {
+        setStep("Confirm the approval and the burn in your EVM wallet…");
+        hash = await burnFromWallet(await sources(), amount, recipient.trim());
+        setBurn(hash);
+      }
+      await finish(hash);
+    } catch (e) { setErr((e as Error).message); }
+    setStep("");
+  }
+
+  const busy = !!step;
+  const okRecipient = /^[GCM][A-Z2-7]{55}([A-Z2-7]{13})?$/.test(recipient.trim());
+  return (
+    <details className="card">
+      <summary>Bring USDC from Arc or Base (Circle CCTP)</summary>
+      <p className="sub">
+        Hold USDC on another chain? Burn it there through Circle CCTP and it is minted to your Stellar address, ready to put
+        on offer. Circle&apos;s forwarder receives it on Stellar and Titian completes the transfer for you, so a wallet with
+        no XLM works too. A G… account needs a USDC trustline. Testnet: Arc pays gas in USDC; Base Sepolia needs a little ETH.
+      </p>
+      <label htmlFor="cin-to">Your Stellar address</label>
+      <input id="cin-to" placeholder="G…, C… or M…" value={recipient} onChange={(e) => setRecipient(e.target.value)} disabled={busy} />
+      <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+        <select aria-label="Source chain" value={domain} onChange={(e) => setDomain(Number(e.target.value))} disabled={busy}>
+          <option value={26}>Arc Testnet</option>
+          <option value={6}>Base Sepolia</option>
+        </select>
+        <input aria-label="Amount of USDC" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} disabled={busy} />
+      </div>
+      <button className="btn light wide" disabled={busy || !okRecipient || !(Number(amount) > 0)} onClick={() => go(true)}>
+        {step || `Burn ${amount} USDC with my EVM wallet`}
+      </button>
+      <label htmlFor="cin-burn" className="mt">Already burned? Paste the transaction hash</label>
+      <input id="cin-burn" placeholder="0x…" value={burn} onChange={(e) => setBurn(e.target.value.trim())} disabled={busy} />
+      <button className="btn ghost wide" disabled={busy || !/^0x[0-9a-fA-F]{64}$/.test(burn)} onClick={() => go(false)}>Complete it on Stellar</button>
+      {done && (
+        <p className="sub">
+          {done.amount ? `${Number(done.amount) / 1e6} USDC` : "The USDC"} arrived on Stellar.{" "}
+          <a href={`${EXPERT}/tx/${done.hash}`} target="_blank" rel="noreferrer" className="dot">see the mint</a>
+        </p>
+      )}
+      {err && <p className="err">{err}</p>}
+    </details>
+  );
+}

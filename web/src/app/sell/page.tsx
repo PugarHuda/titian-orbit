@@ -1,5 +1,6 @@
 import { SellForm } from "@/components/SellForm";
 import { Vault } from "@/components/Vault";
+import { CctpIn } from "@/components/CctpIn";
 
 export const metadata = { title: "Sell or cash out USDC · Titian" };
 
@@ -15,6 +16,7 @@ export default function Sell() {
         </p>
       </div>
       <SellForm />
+      <CctpIn />
       <Vault />
     </div>
   );

@@ -688,12 +688,6 @@ Moved to [`docs/lessons.md`](docs/lessons.md) to keep this README short.
   moderation questions a hackathon should not answer in a hurry.
 - **Dutch-auction pricing and a Soroswap hook.** Offers float today (`premium_bps` over the oracle); a premium that
   falls over time is a small change to `price_of`, and a Soroswap swap is one `on_settle` contract for v1.4's hooks.
-- **Cross-chain cash-out** (Circle CCTP or Allbridge) for a buyer who wants the USDC on another chain. Not started:
-  with v1.4's hooks it is one more `on_settle` contract.
-- **Seedless wallets (Cavos, passkeys, SEP-45)** for buyers who have no wallet. Cavos (a hackathon sponsor) gives a
-  Google-login Stellar wallet, but it needs an app id from its dashboard, and its documented Stellar calls are
-  `execute` and `invokeContract`, not signing a raw XDR, which SEP-10 needs. So it is not in this build. Not started: smart-wallet contracts
-  (passkey-kit) change how every order is signed, so this is a project of its own, not a patch.
 - **zk-email (DKIM) proofs** of bank notification emails, for banks that no attestor can log in to.
 - **A second, self-hosted attestor**, so rails can require 2-of-2 instead of trusting Reclaim alone.
 - **Mainnet checklist:** an external audit; an admin key in a multisig or behind a timelock; a juror pool that the
