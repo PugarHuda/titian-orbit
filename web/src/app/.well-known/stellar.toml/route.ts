@@ -1,5 +1,6 @@
 import { anchorKeypair } from "@/lib/anchor";
 import { CONTRACT_ID, PASSPHRASE, USDC_ISSUER } from "@/lib/config";
+import { WEB_AUTH_CONTRACT } from "@/lib/sep45";
 import { originOf } from "@/lib/http";
 
 export async function GET(req: Request) {
@@ -8,6 +9,8 @@ export async function GET(req: Request) {
 NETWORK_PASSPHRASE = "${PASSPHRASE}"
 SIGNING_KEY = "${anchorKeypair().publicKey()}"
 WEB_AUTH_ENDPOINT = "${o}/auth"
+WEB_AUTH_FOR_CONTRACTS_ENDPOINT = "${o}/auth/sep45"
+WEB_AUTH_CONTRACT_ID = "${WEB_AUTH_CONTRACT}"
 TRANSFER_SERVER = "${o}/sep6"
 TRANSFER_SERVER_SEP0024 = "${o}/sep24"
 ANCHOR_QUOTE_SERVER = "${o}/sep38"

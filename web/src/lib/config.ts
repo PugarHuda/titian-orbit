@@ -32,3 +32,7 @@ export const RAILS: Record<string, { label: string; decimals: number; hint: stri
 // SEP amounts: exact to the stroop, no grouping separators, trailing zeros dropped
 export const fmtUsdc = (v: bigint | number) => (Number(v) / 1e7).toFixed(7).replace(/\.?0+$/, "");
 export const fmtFiat = (minor: bigint | number, decimals = 2) => (Number(minor) / 10 ** decimals).toFixed(decimals);
+
+// Passkey smart wallets (Smart Account Kit, OpenZeppelin stellar-accounts v0.8.0, testnet)
+export const SMART_ACCOUNT_WASM = "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1";
+export const WEBAUTHN_VERIFIER = "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";

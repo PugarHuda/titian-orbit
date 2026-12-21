@@ -7,6 +7,9 @@ import { keyClient, readClient } from "./ramp.ts";
 import { openPayee } from "./seal.ts";
 
 export async function hasUsdcTrustline(account: string): Promise<boolean | "no-account"> {
+  // a contract account (passkey smart wallet) holds USDC in the asset's contract, no trustline;
+  // the testnet USDC issuer does not set auth_required, so its balances start authorized
+  if (account.startsWith("C")) return true;
   try {
     const a = await new Horizon.Server(HORIZON_URL).loadAccount(account);
     return a.balances.some((b) => "asset_code" in b && b.asset_code === "USDC");

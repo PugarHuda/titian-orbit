@@ -171,6 +171,18 @@ export function BuyFlow({
     }
   }
 
+  /** A passkey smart wallet: no app, no XLM, no trustline. The anchor deploys it; sign-in is SEP-45. */
+  async function usePasskey() {
+    setMaking(true); setErr("");
+    try {
+      const { passkeyWallet, passkeySignIn } = await import("@/lib/smartwallet");
+      const address = await passkeyWallet();
+      setSession(await passkeySignIn(address));
+      setAccount(address);
+    } catch (e) { setErr(`Passkey wallet: ${(e as Error).message}. You can also use a test wallet.`); }
+    setMaking(false);
+  }
+
   /** Asks the anchor to pay the reserves for `account` (and create it if needed), then adds
    *  the account's own signature and submits. The buyer needs no XLM at all. */
   async function sponsored(account: string, sign: (xdr: string) => Promise<string>) {
@@ -309,7 +321,7 @@ export function BuyFlow({
             <span>
               {account ? "Your wallet" : "Not signed in"}
               <br />
-              <span className="addr">{account ? short(account) : "Sign in below to buy"}</span>
+              <span className="addr" title={account || undefined}>{account ? short(account) : "Sign in below to buy"}</span>
             </span>
           </div>
           <Amount value={shownUsdc} unit="USDC" />
@@ -436,6 +448,7 @@ export function BuyFlow({
                   <p className="sub mt">{t("Sign in so the USDC can only go to an account you control.")}</p>
                   <div className="signin">
                     <button type="button" className="btn light plain" onClick={connectWalletAndSignIn}>{t("Connect a wallet")}</button>
+                    <button type="button" className="btn ghost plain" disabled={making} onClick={usePasskey}>{t("Passkey wallet")}</button>
                     <button type="button" className="btn ghost plain" disabled={making} onClick={makeTestWallet}>{making ? t("Creating…") : t("Test wallet")}</button>
                   </div>
                 </>

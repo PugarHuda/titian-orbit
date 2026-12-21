@@ -12,6 +12,11 @@ const CHAINS = [{ domain: 6, name: "Base Sepolia", tx: "https://sepolia.basescan
 async function signEntries(list: string[], validUntil: number, account: string, testSecret?: string) {
   const { Keypair, authorizeEntry, xdr } = await import("@stellar/stellar-sdk");
   const { signAuthWith } = await import("@/lib/wallet");
+  const { isContract, signWithPasskey } = await import("@/lib/smartwallet");
+  if (isContract(account)) {
+    // a passkey smart wallet signs through its own __check_auth; the kit sets the expiry
+    return (await signWithPasskey(list.map((b) => xdr.SorobanAuthorizationEntry.fromXDR(b, "base64")), account)).map((e) => e.toXDR("base64"));
+  }
   const signer = testSecret ? Keypair.fromSecret(testSecret) : async (preimage: { toXDR: (f: "base64") => string }) => signAuthWith(account, preimage.toXDR("base64"));
   return Promise.all(list.map(async (b) => (await authorizeEntry(xdr.SorobanAuthorizationEntry.fromXDR(b, "base64"), signer as never, validUntil, PASSPHRASE)).toXDR("base64")));
 }
