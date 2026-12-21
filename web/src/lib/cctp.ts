@@ -2,7 +2,8 @@
 // their order's hook (`set_hook` on the escrow) and signs `set_destination` here; at settlement it
 // burns the USDC through Circle CCTP and Circle's forwarding service mints it on the destination
 // chain. Iris (Circle's attestation API) reports the burn by the Stellar tx hash of the settlement.
-import { Address, Contract, Keypair, Operation, TransactionBuilder, contract, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
+import { Address, Contract, contract, nativeToScVal } from "@stellar/stellar-sdk";
+import type { Call } from "./authrelay.ts";
 import { CCTP_HOOK, CONTRACT_ID, PASSPHRASE, RPC_URL } from "./config.ts";
 
 export const IRIS = "https://iris-api-sandbox.circle.com";
@@ -95,14 +96,12 @@ type IrisMessage = {
   decodedMessage?: { decodedMessageBody?: { amount?: string; feeExecuted?: string } };
 };
 
-// --- Relayed routing, for wallets with no XLM (the sponsored test wallet) ---------------------
-// The server builds the two calls itself (`set_hook` on the escrow, `set_destination` on the hook),
-// the buyer signs only their authorization entries, and the anchor submits and pays the fee. The
-// anchor's signature covers a transaction the server built, never one sent by the client.
+// --- Relayed routing, for wallets with no XLM (the sponsored test wallet): see authrelay.ts --------
 
 export type Route = { intentId: bigint; buyer: string; domain: number; evm: string; maxFee: bigint };
 
-function calls(r: Route) {
+/** `set_hook` on the escrow, then `set_destination` on the hook, both signed by the buyer. */
+export function routeCalls(r: Route): Record<string, Call> {
   const id = nativeToScVal(r.intentId, { type: "u64" });
   return {
     hook: { contract: CONTRACT_ID, fn: "set_hook", op: new Contract(CONTRACT_ID).call("set_hook", id, new Address(CCTP_HOOK).toScVal()) },
@@ -112,56 +111,4 @@ function calls(r: Route) {
         nativeToScVal(evmToBytes32(r.evm)), nativeToScVal(r.maxFee, { type: "i128" })),
     },
   };
-}
-
-async function build(source: string, op: xdr.Operation, auth?: xdr.SorobanAuthorizationEntry[]) {
-  const server = new rpc.Server(RPC_URL);
-  // SDK 17: XDR values are plain tagged objects
-  if (!("invokeHostFunctionOp" in op.body)) throw new Error("not a contract call");
-  const func = op.body.invokeHostFunctionOp.hostFunction;
-  const tx = new TransactionBuilder(await server.getAccount(source), { fee: "1000000", networkPassphrase: PASSPHRASE })
-    .addOperation(Operation.invokeHostFunction({ func, auth: auth ?? [] })).setTimeout(120).build();
-  const sim = await server.simulateTransaction(tx);
-  if (rpc.Api.isSimulationError(sim)) throw new Error(sim.error);
-  return { server, tx, sim };
-}
-
-/** Step 1: the authorization entries the buyer must sign for both calls, and the ledger to sign until. */
-export async function prepareRoute(anchor: string, r: Route) {
-  const out: Record<string, string[]> = {};
-  let ledger = 0;
-  for (const [k, c] of Object.entries(calls(r))) {
-    const { sim } = await build(anchor, c.op);
-    ledger = sim.latestLedger;
-    out[k] = (sim.result?.auth ?? []).map((e) => e.toXDR("base64"));
-  }
-  return { hook: out.hook, dest: out.dest, validUntil: ledger + 60 };
-}
-
-/** Step 2: the same calls with the buyer's signed entries attached, submitted by the anchor. */
-export async function sendRoute(anchor: Keypair, r: Route, signed: { hook: string[]; dest: string[] }) {
-  const hashes: Record<string, string> = {};
-  for (const [k, c] of Object.entries(calls(r))) {
-    const auth = (signed[k as "hook" | "dest"] ?? []).map((b) => xdr.SorobanAuthorizationEntry.fromXDR(b, "base64"));
-    // each entry must be the buyer's, for exactly this contract and function
-    for (const e of auth) {
-      const cr = e.credentials, fn = e.rootInvocation.function;
-      const cred = "addressV2" in cr ? cr.addressV2 : "address" in cr ? cr.address : null;
-      const f = "contractFn" in fn ? fn.contractFn : null;
-      if (!cred || !f || Address.fromScAddress(cred.address).toString() !== r.buyer
-        || Address.fromScAddress(f.contractAddress).toString() !== c.contract || String(f.functionName) !== c.fn) {
-        throw new Error("signed authorization does not match this order's route");
-      }
-    }
-    const { server, tx, sim } = await build(anchor.publicKey(), c.op, auth);
-    const ready = rpc.assembleTransaction(tx, sim as rpc.Api.SimulateTransactionSuccessResponse).build();
-    ready.sign(anchor);
-    const sent = await server.sendTransaction(ready);
-    if (sent.status === "ERROR") throw new Error(`${c.fn} was not accepted by the network`);
-    let got = await server.getTransaction(sent.hash);
-    for (let n = 0; got.status === "NOT_FOUND" && n < 40; n++) { await new Promise((s) => setTimeout(s, 1000)); got = await server.getTransaction(sent.hash); }
-    if (got.status !== "SUCCESS") throw new Error(`${c.fn} failed on-chain (${sent.hash})`);
-    hashes[k] = sent.hash;
-  }
-  return hashes;
 }

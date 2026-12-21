@@ -6,7 +6,8 @@
 //   server builds itself and the anchor submits them (set_hook on the escrow, set_destination here).
 import { connection } from "next/server";
 import { CCTP_HOOK } from "@/lib/config";
-import { DOMAINS, burnStatus, forwardFee, hookConfig, prepareRoute, sendRoute, setDestinationTx } from "@/lib/cctp";
+import { DOMAINS, burnStatus, forwardFee, hookConfig, routeCalls, setDestinationTx } from "@/lib/cctp";
+import { prepareCalls, sendCalls } from "@/lib/authrelay";
 import { anchorKeypair, verifyJwt } from "@/lib/anchor";
 import { fail, ipOf, isAccount, json, limited } from "@/lib/http";
 import { contractError, intentView } from "@/lib/relay";
@@ -58,13 +59,14 @@ async function relayed(b: { step: string; token?: string; intentId?: unknown; do
     if (b.step === "prepare") {
       const maxFee = await forwardFee(domain);
       const route = { intentId: BigInt(i.intentId), buyer: t.sub, domain, evm: String(b.evm), maxFee };
-      return json({ maxFee: maxFee.toString(), ...(await prepareRoute(anchorKeypair().publicKey(), route)) });
+      const p = await prepareCalls(anchorKeypair().publicKey(), routeCalls(route));
+      return json({ maxFee: maxFee.toString(), hook: p.auth.hook, dest: p.auth.dest, validUntil: p.validUntil });
     }
     // the buyer signed this fee cap; keep it within what a forward can cost (0.5 USDC)
     const maxFee = BigInt(String(b.maxFee ?? "-1"));
     if (maxFee < 0n || maxFee > 5_000_000n) return fail("bad fee cap");
     const route = { intentId: BigInt(i.intentId), buyer: t.sub, domain, evm: String(b.evm), maxFee };
-    return json(await sendRoute(anchorKeypair(), route, { hook: b.hook ?? [], dest: b.dest ?? [] }));
+    return json(await sendCalls(anchorKeypair(), t.sub, routeCalls(route), { hook: b.hook ?? [], dest: b.dest ?? [] }));
   } catch (e) {
     return fail(contractError(e));
   }

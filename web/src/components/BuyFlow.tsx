@@ -8,7 +8,7 @@ import { EscrowPanel } from "./EscrowPanel";
 import { Steps } from "./Bridge";
 import { useT } from "./Lang";
 import { EXPERT, HORIZON_URL, PASSPHRASE } from "@/lib/config";
-import { CctpRoute, CctpStatus } from "./CctpRoute";
+import { CctpRoute, CctpStatus, PayoutRoute } from "./CctpRoute";
 import { payQr } from "@/lib/payQr";
 import { useNow } from "@/lib/useNow";
 
@@ -117,6 +117,7 @@ export function BuyFlow({
   const [note, setNote] = useState("");
   const [panel, setPanel] = useState({ k: 2, n: 3 });
   const [cctp, setCctp] = useState<number | null>(null); // CCTP destination chain chosen for this order
+  const [muxTo, setMuxTo] = useState(""); // an exchange deposit (M…) this order pays instead
 
   const atStart = step === 0; // reload when back on the first step: offers change after each order
   useEffect(() => {
@@ -208,7 +209,7 @@ export function BuyFlow({
 
   async function reserve() {
     if (!offer) return;
-    setBusy("reserve"); setErr(""); setCctp(null);
+    setBusy("reserve"); setErr(""); setCctp(null); setMuxTo("");
     try {
       const onward = remit ? { currency: payoutCur, payee: payoutTo } : undefined;
       const i = await post<Intent>("/api/reserve", { token: session, offerId: offer.id, amount, onward });
@@ -309,7 +310,7 @@ export function BuyFlow({
           </div>
           <Amount value={shownUsdc} unit="USDC" />
           <div className="delta">
-            {step === 4 ? (intent?.onward ? `Now a ${intent.onward} cash-out offer` : cctp != null ? `On its way to ${cctp === 26 ? "Arc" : "Base"} through Circle CCTP` : t("Released to your wallet")) : offer ? `${offer.price.toFixed(4)} ${offer.currency} per USDC, ${delta >= 0 ? "+" : ""}${delta.toFixed(1)}% vs oracle` : t("Loading sellers…")}
+            {step === 4 ? (intent?.onward ? `Now a ${intent.onward} cash-out offer` : cctp != null ? `On its way to ${cctp === 26 ? "Arc" : "Base"} through Circle CCTP` : muxTo ? `Paid to ${muxTo.slice(0, 6)}…${muxTo.slice(-4)}` : t("Released to your wallet")) : offer ? `${offer.price.toFixed(4)} ${offer.currency} per USDC, ${delta >= 0 ? "+" : ""}${delta.toFixed(1)}% vs oracle` : t("Loading sellers…")}
           </div>
         </div>
         <Steps step={step === 3 ? 2 : step} />
@@ -482,7 +483,10 @@ export function BuyFlow({
                 {intent.payee && <PayQr currency={intent.currency} payee={intent.payee} amount={intent.fiatDue} order={intent.intentId} />}
               </div>
               {step === 1 && session && !intent.onward && (
-                <CctpRoute intentId={intent.intentId} token={session} account={account} testSecret={testSecret || undefined} onRouted={setCctp} />
+                <>
+                  {!muxTo && <CctpRoute intentId={intent.intentId} token={session} account={account} testSecret={testSecret || undefined} onRouted={setCctp} />}
+                  {cctp == null && <PayoutRoute intentId={intent.intentId} token={session} account={account} testSecret={testSecret || undefined} onRouted={setMuxTo} />}
+                </>
               )}
               {step === 3 && (
                 <div className="evidence">
@@ -568,7 +572,7 @@ export function BuyFlow({
                   pays your recipient. <a href={`/r/${intent.intentId}`}>{t("Track it")}</a>, and share that link with your recipient. Checked on-chain:
                 </p>
               ) : (
-                <p className="sub">{cctp != null ? "The escrow burned your USDC through Circle CCTP for the chain you chose" : "The escrow released your USDC"}{usdc(intent.fee) > 0 ? ` (fee ${usdc(intent.fee)} USDC)` : ""}. Checked on-chain:</p>
+                <p className="sub">{cctp != null ? "The escrow burned your USDC through Circle CCTP for the chain you chose" : muxTo ? "The escrow paid your USDC to the exchange deposit you named" : "The escrow released your USDC"}{usdc(intent.fee) > 0 ? ` (fee ${usdc(intent.fee)} USDC)` : ""}. Checked on-chain:</p>
               )}
               <ul className="checks">
                 <li>the transfer record is signed by an attestor this offer trusts</li>

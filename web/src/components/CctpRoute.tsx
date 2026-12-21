@@ -8,8 +8,16 @@ import { EXPERT, PASSPHRASE } from "@/lib/config";
 
 const CHAINS = [{ domain: 6, name: "Base Sepolia", tx: "https://sepolia.basescan.org/tx/" }, { domain: 26, name: "Arc Testnet", tx: "https://testnet.arcscan.app/tx/" }];
 
-async function post<T>(data: unknown): Promise<T> {
-  const r = await fetch("/api/cctp", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
+/** Signs each authorization entry with the test wallet's key or the connected wallet. */
+async function signEntries(list: string[], validUntil: number, account: string, testSecret?: string) {
+  const { Keypair, authorizeEntry, xdr } = await import("@stellar/stellar-sdk");
+  const { signAuthWith } = await import("@/lib/wallet");
+  const signer = testSecret ? Keypair.fromSecret(testSecret) : async (preimage: { toXDR: (f: "base64") => string }) => signAuthWith(account, preimage.toXDR("base64"));
+  return Promise.all(list.map(async (b) => (await authorizeEntry(xdr.SorobanAuthorizationEntry.fromXDR(b, "base64"), signer as never, validUntil, PASSPHRASE)).toXDR("base64")));
+}
+
+async function post<T>(data: unknown, path = "/api/cctp"): Promise<T> {
+  const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
   const j = await r.json();
   if (!r.ok) throw new Error(j.error ?? r.statusText);
   return j as T;
@@ -28,13 +36,8 @@ export function CctpRoute({ intentId, token, account, testSecret, onRouted }: {
   async function route() {
     setBusy(true); setErr("");
     try {
-      const { Keypair, authorizeEntry, xdr } = await import("@stellar/stellar-sdk");
       const p = await post<{ maxFee: string; hook: string[]; dest: string[]; validUntil: number }>({ step: "prepare", token, intentId, domain, evm });
-      const kp = testSecret ? Keypair.fromSecret(testSecret) : null;
-      const { signAuthWith } = await import("@/lib/wallet");
-      const signer = kp ?? (async (preimage: { toXDR: (f: "base64") => string }) => signAuthWith(account, preimage.toXDR("base64")));
-      const sign = (list: string[]) => Promise.all(list.map(async (b) =>
-        (await authorizeEntry(xdr.SorobanAuthorizationEntry.fromXDR(b, "base64"), signer as never, p.validUntil, PASSPHRASE)).toXDR("base64")));
+      const sign = (list: string[]) => signEntries(list, p.validUntil, account, testSecret);
       const r = await post<{ hook: string; dest: string }>({ step: "send", token, intentId, domain, evm, maxFee: p.maxFee, hook: await sign(p.hook), dest: await sign(p.dest) });
       setDone(r);
       onRouted(domain);
@@ -94,5 +97,50 @@ export function CctpStatus({ hash, domain }: { hash: string; domain: number }) {
         <>Burned on Stellar; Circle is attesting it ({s?.status ?? "pending"}{s?.forwardState ? `, ${s.forwardState}` : ""}). This takes a minute or two.</>
       )}
     </p>
+  );
+}
+
+/** Contract v1.5 `set_payout`: have this order's USDC paid to an exchange deposit (a muxed M… address,
+ *  which carries the memo id) instead of the buyer's wallet. */
+export function PayoutRoute({ intentId, token, account, testSecret, onRouted }: {
+  intentId: number; token: string; account: string; testSecret?: string; onRouted: (to: string) => void;
+}) {
+  const [to, setTo] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [done, setDone] = useState("");
+
+  async function route() {
+    setBusy(true); setErr("");
+    try {
+      const p = await post<{ payout: string[]; validUntil: number }>({ step: "prepare", token, intentId, to }, "/api/payout");
+      const r = await post<{ payout: string }>({ step: "send", token, intentId, to, payout: await signEntries(p.payout, p.validUntil, account, testSecret) }, "/api/payout");
+      setDone(r.payout);
+      onRouted(to);
+    } catch (e) { setErr((e as Error).message); }
+    setBusy(false);
+  }
+
+  if (done) {
+    return (
+      <p className="sub">
+        This order now pays <b>{to.slice(0, 6)}…{to.slice(-4)}</b>; the USDC transfer carries its memo id.{" "}
+        <a href={`${EXPERT}/tx/${done}`} target="_blank" rel="noreferrer" className="dot">payout set</a>
+      </p>
+    );
+  }
+  return (
+    <details className="card">
+      <summary>Send the USDC to an exchange deposit instead (M… address)</summary>
+      <p className="sub">
+        Exchanges give each customer a muxed address: their account plus your memo id in one M… string. The escrow pays
+        it directly, so the deposit is credited to you without a separate memo.
+      </p>
+      <input placeholder="M… muxed deposit address" value={to} onChange={(e) => setTo(e.target.value.trim())} disabled={busy} />
+      <button className="btn light wide" disabled={busy || !/^M[A-Z2-7]{68}$/.test(to)} onClick={route}>
+        {busy ? "Signing and sending…" : "Pay this order there"}
+      </button>
+      {err && <p className="err">{err}</p>}
+    </details>
   );
 }
