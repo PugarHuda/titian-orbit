@@ -68,7 +68,8 @@ circuit verified on Soroban; the passkey wallet derives a Stellar key with WebAu
   (https://testnet.rgstry.xyz/contracts/unverified/titian-ramp). Check it: `stellar registry fetch-contract-id unverified/titian-ramp --network testnet`.
 - The previous release's contract, v1.4 [`CAZOT6X7…`](https://stellar.expert/explorer/testnet/contract/CAZOT6X7PXNCGSGPYICAKTTIPWVBGZ6HJYROKKFMZXY2JQFUJRGM6JF4)
   (tag [`v1.4.0`](https://github.com/PugarHuda/titian/releases/tag/v1.4.0), attested).
-- Videos (recorded on v1.4, same product): 3:55 https://youtu.be/i2C5Jz8aRuI ·
+- Demo video (2:14, v1.5 on the live site: passkey wallet, CCTP to Arc and back, proof verifier): https://youtu.be/slmZGCnSxmA
+- Older recordings (v1.4, same product): 3:55 https://youtu.be/i2C5Jz8aRuI ·
   judge mode in 86 s https://youtu.be/nLsOD7AY-Z4
 
 ## What is new in v1.5
