@@ -46,6 +46,10 @@ anchor, printing a link for each step. It also runs in [`live.yml`](.github/work
 | 14 | Large orders can be locked in a Trustless Work escrow and released on a proof | `register_escrow`, `prove_escrow`, `resolve_escrow` in `lib.rs`; `web/scripts/tw-e2e.ts` | Build Your Bridge |
 | 15 | Cash-out to QR codes (PIX, VietQR, QRIS, QR Ph, PromptPay) through Gaian, from a Fystack MPC treasury under a policy | `web/scripts/cashout-wallet.ts`; [`/api/treasury?check=policy`](https://titian-orbit.vercel.app/api/treasury?check=policy) | Build Your Bridge |
 | 16 | The deployed v1.4 WASM is the one CI built from tag `v1.4.0` | `gh attestation verify titian-ramp_v1.4.0.wasm -R PugarHuda/titian` | Build Your Bridge |
+| 19 | The app's contract v1.5 runs the WASM the release workflow built from tag `v1.5.0` | `stellar contract fetch --id CAYBCZ5M6JYWWTDIACO5SXGHNKXDDO5DW727KOZJJRS6ZX5HVLSTOWNL --network testnet -o x.wasm && sha256sum x.wasm` gives `17b0e266…8d93be11`, the hash in the [v1.5.0 release](https://github.com/PugarHuda/titian-orbit/releases/tag/v1.5.0) | Full Orbit |
+| 20 | A second oracle guards prices: the USDC peg on RedStone and Reflector CEX, EUR against Reflector's EURC pipeline; a missing quorum, divergence or depeg refuses new orders (errors 47-49) | `cargo test` tests `usdc_peg_guard_refuses_a_depeg_a_stale_source_and_a_missing_quorum`, `eur_is_cross_checked_against_a_second_pipeline`; testnet refusal in [`docs/v15-testnet.md`](docs/v15-testnet.md) | Full Orbit |
+| 21 | A buyer can have the USDC paid to a muxed `M…` address (an exchange deposit) | test `a_buyer_can_have_the_usdc_paid_to_a_muxed_address`; testnet tx [`8a96305d…`](https://stellar.expert/explorer/testnet/tx/8a96305d989a9f2333352b01c08153590fa123ad0be505aa499301daa7d30987) | Full Orbit |
+| 22 | Random action sequences keep the escrow's balance, offers and USDC supply consistent | `fuzz` job in [`ci.yml`](.github/workflows/ci.yml); `cargo test` plays 12 seeded runs of the same harness | Full Orbit |
 
 ## Not claimed
 

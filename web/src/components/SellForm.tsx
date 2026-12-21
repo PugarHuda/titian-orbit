@@ -489,6 +489,9 @@ function friendly(e: unknown) {
   const m = String((e as Error)?.message ?? e);
   if (m.includes("#3)")) return "That price is more than 3% away from the oracle rate. Move it closer.";
   if (m.includes("#33)")) return "The stake is below the pool's minimum.";
+  if (m.includes("#47)")) return "Too few price feeds agree right now. Try again shortly.";
+  if (m.includes("#48)")) return "The price feeds disagree with each other, so listing this currency is paused.";
+  if (m.includes("#49)")) return "USDC is off its 1.00 peg on the price feeds, so listing is paused.";
   if (m.includes("#2)")) return "Check the amounts: the largest order must be at least the smallest.";
   if (m.includes("#4)")) return "The oracle has no rate for that currency on testnet.";
   if (/balance|underfunded|#10\)/i.test(m)) return "Not enough USDC in this wallet.";

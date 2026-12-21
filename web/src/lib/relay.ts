@@ -157,6 +157,9 @@ export function contractError(e: unknown): string {
     "25": "this order is not in dispute", "26": "fee above the 1% cap",
     "27": "outside this seller's order size", "28": "you already voted on this dispute", "29": "only members drawn for this dispute can vote", "30": "an order is still open on this offer", "31": "three of your orders expired unpaid today: you can order again 24 hours after the last one", "32": "this offer is paused or closed", "33": "the juror stake is too low", "34": "you sit on an open dispute or joined less than an hour ago: try again later", "35": "the juror pool is full: stake at least 10% more than its lowest juror", "36": "this escrow already has terms registered", "37": "this escrow is already paid",
     "38": "this offer needs a proof: \"I paid\" alone is not accepted", "39": "the buyer said they paid: the seller disputes it or it releases after the window",
+    "47": "too few price feeds agree right now (oracle quorum): try again shortly",
+    "48": "the price feeds disagree with each other, so trading this currency is paused for now",
+    "49": "USDC is off its 1.00 peg on the price feeds, so new orders are paused",
   };
   return code ? `contract rejected: ${names[code] ?? `error #${code}`}` : m.slice(0, 300);
 }

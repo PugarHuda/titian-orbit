@@ -53,10 +53,13 @@ circuit verified on Soroban; the passkey wallet derives a Stellar key with WebAu
 - Live app: https://titian-orbit.vercel.app (Stellar testnet). Judge mode, the whole product in one button:
   https://titian-orbit.vercel.app/judge
 - Anchor home domain for wallets: `titian-orbit.vercel.app`
-- Escrow contract (v1.4): [`CAZOT6X7PXNCGSGPYICAKTTIPWVBGZ6HJYROKKFMZXY2JQFUJRGM6JF4`](https://stellar.expert/explorer/testnet/contract/CAZOT6X7PXNCGSGPYICAKTTIPWVBGZ6HJYROKKFMZXY2JQFUJRGM6JF4)
-- Verified build: the deployed WASM (sha256 `75a4b863…fd857d8d0`) is the one GitHub Actions built from tag
-  [`v1.4.0`](https://github.com/PugarHuda/titian/releases/tag/v1.4.0), with a signed build-provenance attestation
-  (`gh attestation verify titian-ramp_v1.4.0.wasm -R PugarHuda/titian`).
+- Escrow contract (v1.5, the app's): [`CAYBCZ5M6JYWWTDIACO5SXGHNKXDDO5DW727KOZJJRS6ZX5HVLSTOWNL`](https://stellar.expert/explorer/testnet/contract/CAYBCZ5M6JYWWTDIACO5SXGHNKXDDO5DW727KOZJJRS6ZX5HVLSTOWNL).
+  Its WASM (sha256 `17b0e266…8d93be11`) is the one the release workflow built from tag
+  [`v1.5.0`](https://github.com/PugarHuda/titian-orbit/releases/tag/v1.5.0), with `source_repo` in its metadata:
+  `stellar contract fetch --id CAYBCZ5M… --network testnet -o x.wasm && sha256sum x.wasm`. New in v1.5:
+  [docs/v15.md](docs/v15.md); played on testnet: [docs/v15-testnet.md](docs/v15-testnet.md).
+- The Build Your Bridge build's contract, v1.4 [`CAZOT6X7…`](https://stellar.expert/explorer/testnet/contract/CAZOT6X7PXNCGSGPYICAKTTIPWVBGZ6HJYROKKFMZXY2JQFUJRGM6JF4)
+  (tag [`v1.4.0`](https://github.com/PugarHuda/titian/releases/tag/v1.4.0), attested), still serves titian-six.vercel.app.
 - Videos (recorded on the Build Your Bridge build, same product): 3:55 https://youtu.be/i2C5Jz8aRuI ·
   judge mode in 86 s https://youtu.be/nLsOD7AY-Z4
 
@@ -75,6 +78,9 @@ Everything after that tag is work for **Stellar Hacks: Full Orbit**:
 | `npm run judge`: one command from a clean clone re-checks the anchor, the five forged-proof refusals and one on-chain settlement | [`web/scripts/judge.ts`](web/scripts/judge.ts) |
 | Its own deployment, home domain and scheduled live checks (judge run, SDF anchor tests, wallet journeys) | https://titian-orbit.vercel.app, [`live.yml`](.github/workflows/live.yml) |
 | **Pay by bank, receive USDC on Base.** A CCTP hook contract the escrow calls at settlement burns the buyer's USDC through Circle CCTP v2; Circle's forwarder mints it on Base Sepolia, so the buyer needs no EVM gas. Played through the live escrow: settlement [`e51cd5db…`](https://stellar.expert/explorer/testnet/tx/e51cd5db8c140f63d5df723ef950e28403f3e034375e9d8fa415b0953e10c1bb), Base mint [`0x38689e69…`](https://sepolia.basescan.org/tx/0x38689e690d6054b96e04dfc1fa2c80ad5a8ac9633827af75aea3dd847f21c269). `npm run cctp` replays it. On https://titian-orbit.vercel.app/buy, after reserving, open **Receive the USDC on Base instead**: it works from the 0-XLM test wallet, because the anchor relays both calls and the buyer signs only their authorizations | [`contracts/cctp-hook`](contracts/cctp-hook), [`docs/cctp.md`](docs/cctp.md), hook [`CBBLIPVP…`](https://stellar.expert/explorer/testnet/contract/CBBLIPVPHJPOKOHRLJ56QHD57IO2J56KR5MUDGLYA6EXQXFND336AT4Q) |
+| **Escrow v1.5: a second oracle.** Every order checks the USDC peg on RedStone and Reflector CEX (quorum 2, 1%), and EUR against a second Reflector pipeline (EURC, 2%). A missing quorum, a divergence or a depeg refuses new orders and listings (errors 47-49); settlement of an order already paid never waits on a feed. On testnet: a 1 bps bound refused a reservation with error 48 ([guard `0c201c75…`](https://stellar.expert/explorer/testnet/tx/0c201c750cc803cf45fbdb50aebf77e34b06b690e81b878f5503bd40db146029)) | [`oracle.rs`](contracts/ramp/src/oracle.rs), [docs/v15-testnet.md](docs/v15-testnet.md) |
+| **Paid straight to an exchange deposit (CAP-67 muxed).** `set_payout` names an `M…` address; the USDC transfer event carries its memo id: [`8a96305d…`](https://stellar.expert/explorer/testnet/tx/8a96305d989a9f2333352b01c08153590fa123ad0be505aa499301daa7d30987) (id 424242) | [`lib.rs` `set_payout`](contracts/ramp/src/lib.rs) |
+| **Fuzzing.** cargo-fuzz drives random action sequences against four invariants (escrow balance fully accounted for, no negative offer, USDC conserved, no order while the oracle refuses); CI runs it 240 s on every push, and 12 seeded runs play in `cargo test` | [`harness.rs`](contracts/ramp/src/harness.rs), [`fuzz/`](contracts/ramp/fuzz) |
 | `AGENTS.md` and `CLAIMS.md` | [`AGENTS.md`](AGENTS.md), [`CLAIMS.md`](CLAIMS.md) |
 
 **At a glance**

@@ -3,7 +3,7 @@ import { Networks } from "@stellar/stellar-sdk";
 export const RPC_URL = "https://soroban-testnet.stellar.org";
 export const HORIZON_URL = "https://horizon-testnet.stellar.org";
 export const PASSPHRASE = Networks.TESTNET;
-export const CONTRACT_ID = process.env.NEXT_PUBLIC_CONTRACT_ID || "CAZOT6X7PXNCGSGPYICAKTTIPWVBGZ6HJYROKKFMZXY2JQFUJRGM6JF4";
+export const CONTRACT_ID = process.env.NEXT_PUBLIC_CONTRACT_ID || "CAYBCZ5M6JYWWTDIACO5SXGHNKXDDO5DW727KOZJJRS6ZX5HVLSTOWNL";
 // the anchor's relayer account: it submits buyer actions (reserve, dispute) for accounts that hold no XLM. Display only.
 export const ANCHOR_ACCOUNT = "GDJJB3ODY2PQ53VLL66RRZEOAXNVNYIHLEQEH5JUBCYJW6M23WAR4O6H";
 export const USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
