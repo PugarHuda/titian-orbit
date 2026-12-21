@@ -3,7 +3,7 @@
 // Fystack's MPC nodes; it leaves only by a Fystack withdrawal, which the workspace's policy and
 // approval group decide. Requests are signed with an Ed25519 client key: Fystack holds only the
 // public half, so there is no shared API secret to leak.
-import { createPrivateKey, sign as edSign, verify as edVerify, createPublicKey, randomUUID } from "node:crypto";
+import { createPrivateKey, sign as edSign, verify as edVerify, createPublicKey, randomUUID, createHash } from "node:crypto";
 
 const BASE = process.env.FYSTACK_BASE ?? "https://api.enterprise-sandbox.fystack.io/api/v1";
 export const STELLAR_TESTNET = "b2e6f9a1-3c7d-4e15-9a2b-8f4c1d6e0a55";
@@ -72,6 +72,25 @@ export function canonicalJson(v: unknown): string {
   if (v && typeof v === "object") return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson((v as Record<string, unknown>)[k])}`).join(",")}}`;
   return JSON.stringify(v);
 }
+/** A signed event can be captured and posted again. Refuse one whose own timestamp (any of the
+ *  usual field names, seconds or millis) is more than `maxAgeMs` old or in the future; an event
+ *  with no timestamp passes here and is caught by the digest de-duplication in the route. */
+export function webhookFresh(event: unknown, now = Date.now(), maxAgeMs = 3_600_000): boolean {
+  const e = (event ?? {}) as Record<string, unknown>;
+  const p = (e.payload ?? {}) as Record<string, unknown>;
+  const raw = [e.timestamp, e.created_at, e.occurred_at, p.created_at, p.updated_at].find((v) => v != null);
+  if (raw == null) return true;
+  let t = typeof raw === "number" ? raw : /^\d+$/.test(String(raw)) ? Number(raw) : Date.parse(String(raw));
+  if (!Number.isFinite(t)) return false;
+  if (t < 1e12) t *= 1000; // seconds
+  return t <= now + 300_000 && now - t <= maxAgeMs;
+}
+
+/** sha256 of the event's canonical JSON: the replay key when the event carries no idempotency key. */
+export function webhookDigest(event: unknown): string {
+  return createHash("sha256").update(canonicalJson(event)).digest("hex");
+}
+
 export function webhookValid(publicKey: string, event: unknown, signature: string): boolean {
   const der = /^[0-9a-f]{64}$/i.test(publicKey) ? Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(publicKey, "hex")]) : null;
   const key = der ? createPublicKey({ key: der, format: "der", type: "spki" }) : createPublicKey(publicKey);
