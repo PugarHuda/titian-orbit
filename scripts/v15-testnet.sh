@@ -111,6 +111,9 @@ E0=$(bal "$(addr v15-exchange)")
 invoke v15-seller seller_release --intent_id "$A" >/dev/null
 step "Seller confirms the EUR arrived (\`seller_release\`); the SAC \`transfer\` event carries \`to_muxed_id\` 424242"
 log "- Exchange account's USDC: $(usdc "$E0") → $(usdc "$(bal "$(addr v15-exchange)")") (the order less the 0.25% fee); the buyer's wallet got nothing"
+# the demo offer has no gate (the anchor), so the app's anchor-relayed orders could not use it: close it
+invoke v15-seller close_offer --offer_id 0 >/dev/null
+step "The demo seller closes offer 0 and takes back what is left"
 
 if [ "${SEED:-}" = 1 ]; then (cd web && node scripts/seed.mjs "$CID"); fi
 echo "CID=$CID"
