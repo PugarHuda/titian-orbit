@@ -4,6 +4,7 @@
 > 2026-12-21; that version is frozen at tag [`byb-submission`](https://github.com/PugarHuda/titian/tree/byb-submission)
 > in [PugarHuda/titian](https://github.com/PugarHuda/titian) and runs at https://titian-six.vercel.app while it is judged).
 > Everything after that tag in this repository is new work for Orbit.
+> The Orbit build runs at **https://titian-orbit.vercel.app** (judge mode: https://titian-orbit.vercel.app/judge).
 
 [![ci](https://github.com/PugarHuda/titian-orbit/actions/workflows/ci.yml/badge.svg)](https://github.com/PugarHuda/titian-orbit/actions/workflows/ci.yml)
 [![live: SDF anchor tests + wallet journeys](https://github.com/PugarHuda/titian/actions/workflows/live.yml/badge.svg)](https://github.com/PugarHuda/titian/actions/workflows/live.yml)
