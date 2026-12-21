@@ -28,3 +28,9 @@ WASM sha256 `17b0e266090defb8…` (85131 bytes). What changed: [v15.md](v15.md).
 - Buyer names `MAJPUUJAPJMV…` (the exchange account, tag 424242) as the destination (`set_payout`): [`7155c92e…`](https://stellar.expert/explorer/testnet/tx/7155c92e4b500cda1e2c43e70ed74d56ab9973673bec8f13d192baae1ead9f96)
 - Seller confirms the EUR arrived (`seller_release`); the SAC `transfer` event carries `to_muxed_id` 424242: [`8a96305d…`](https://stellar.expert/explorer/testnet/tx/8a96305d989a9f2333352b01c08153590fa123ad0be505aa499301daa7d30987)
 - Exchange account's USDC: 0.00 → 9.97 (the order less the 0.25% fee); the buyer's wallet got nothing
+
+### And to a muxed contract address (CAP-84), through the live site's relay (2026-12-22)
+
+- A new test wallet reserves 5 USDC (order 33): [`bf07d7b1…`](https://stellar.expert/explorer/testnet/tx/bf07d7b127412ed271db68cdea1e81dc0f34de440ae058fdbd2d0b33c4093de4)
+- It names `WB4TS2YM…H5LRX6` (passkey smart wallet `CB4TS2YM…UCX2` with id 2026) through `/api/payout`: [`14081644…`](https://stellar.expert/explorer/testnet/tx/14081644513220efe21552f779b83fc7098d32251dbe8ee8ac55dfab6bcc1748)
+- Demo proof settles it: the SAC `transfer` to `CB4TS2YM…` carries `amount` 4.9875 and `to_muxed_id` 2026; the buyer's wallet got nothing: [`3a59856f…`](https://stellar.expert/explorer/testnet/tx/3a59856fd0c76b43106b448800199012079dc473cef4f232f87de654697cf0b2)
