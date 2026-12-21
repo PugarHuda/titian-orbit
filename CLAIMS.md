@@ -55,6 +55,7 @@ anchor, printing a link for each step. It also runs in [`live.yml`](.github/work
 | 25 | `embed.js` puts the buy flow on another site and reports settlement to it | order #35 bought from a page on another origin, [`b08cda93…`](https://stellar.expert/explorer/testnet/tx/b08cda93a25ebf2c30da3ec90523f32d1b9f32d5cf9a9d378a234943c53e22f0); the host received `titian:settled` |
 | 26 | Inbound CCTP can run as a fast transfer | `npm run cctp:in -- --fast`: Arc burn `0x5541d046…` with finality 1000, Stellar mint [`1263ee54…`](https://stellar.expert/explorer/testnet/tx/1263ee54916cf8d6c9f09db2a171551a265f9c159a6edadb22785e2383ed92d5) |
 | 27 | A replayed or stale Fystack webhook is refused | `web/test/webhook.test.ts`; `/api/fystack` |
+| 28 | A passkey wallet can add a recovery key (a G… account with its own context rule), fee paid by the anchor | passkey-signed in Chromium's virtual authenticator against the live site: [`d416c2e2…`](https://stellar.expert/explorer/testnet/tx/d416c2e2c66664676bb2480e2db21ab0222874ed9ec4b5553afc744aa8f5c246); relay checks in [`/api/smartwallet`](web/src/app/api/smartwallet/route.ts) |
 
 ## Not claimed
 
