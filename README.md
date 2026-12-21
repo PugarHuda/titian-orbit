@@ -39,9 +39,12 @@ contract function or a test; [`AGENTS.md`](AGENTS.md) has the build, test and de
 
 | Part | Status |
 |---|---|
-| Soroban escrow + on-chain proof check (v1.4.0, attested build) | **Real**, Stellar testnet |
+| Soroban escrow + on-chain proof check (v1.5.0, attested build, in the Stellar Registry) | **Real**, Stellar testnet |
+| Second oracle: USDC peg on RedStone + Reflector CEX, EUR cross-checked on Reflector's EURC pipeline | **Real**, testnet feeds |
+| Pay by bank, receive USDC on Base Sepolia or Arc (Circle CCTP v2 + forwarding service) | **Real**, testnet |
+| Payout to an exchange deposit (muxed `M…` address) | **Real**, testnet |
 | SEP-1/6/10/12/24/31/38 anchor | **Real**, SDF's anchor test suite runs against it on a schedule ([live.yml](.github/workflows/live.yml)) |
-| Reflector (price band, XLM bound), Trustless Work escrow | **Real**, testnet |
+| Reflector FX (price band), Trustless Work escrow | **Real**, testnet |
 | Fystack MPC treasury + policy, Gaian QR payouts (PIX, VietQR, QRIS, QR Ph, PromptPay) | **Real APIs**, sandbox money |
 | PayPal rail proven by Reclaim's public attestor | **Real**, PayPal sandbox |
 | "Titian Demo Bank" rail (the one `npm run judge` uses) | **Simulated**: a test attestor key, trusted only for that rail |
