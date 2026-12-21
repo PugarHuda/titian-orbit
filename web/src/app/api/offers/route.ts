@@ -4,6 +4,7 @@ import { RAILS } from "@/lib/config";
 import { json } from "@/lib/http";
 import { connection } from "next/server";
 import { listOffers, readClient } from "@/lib/ramp";
+import { contractError } from "@/lib/relay";
 
 
 // ?seller=G… lists all of that seller's offers, including ones with only a bond or open
@@ -16,9 +17,23 @@ export async function GET(req: Request) {
   const [cfgR, poolR] = await Promise.all([c.config(), c.pool()]);
   const cfg = cfgR.result;
   const currencies = [...new Set(offers.map((o) => o.currency))];
-  const fair = Object.fromEntries(
-    await Promise.all(currencies.map(async (cur) => [cur, Number((await c.fair_price({ currency: cur })).result) / 1e7])),
-  );
+  // v1.5's oracle guards can refuse a currency (missing quorum, divergence, USDC depeg): that pauses
+  // its orders, not the whole page, so each currency reports its own price or the refusal
+  const fairOf = async (cur: string): Promise<[string, number | null, string | null]> => {
+    try {
+      const r = await c.fair_price({ currency: cur });
+      if ((r.result as { isErr?: () => boolean })?.isErr?.()) throw new Error(String((r.result as { error?: unknown }).error ?? "refused"));
+      return [cur, Number(r.result) / 1e7, null];
+    } catch (e) {
+      return [cur, null, contractError(e)];
+    }
+  };
+  const priced = await Promise.all(currencies.map(fairOf));
+  const fair = Object.fromEntries(priced.map(([cur, f]) => [cur, f]));
+  const paused = Object.fromEntries(priced.map(([cur, , why]) => [cur, why]));
+  // how many independent price sources back each currency (contract v1.5's guards)
+  const sourcesOf = async (cur: string) => [cur, await c.price_sources({ currency: cur }).then((r) => Number(r.result), () => null)] as const;
+  const sources = Object.fromEntries(await Promise.all([...currencies, "USDC"].map(sourcesOf)));
   const reps = Object.fromEntries(
     await Promise.all([...new Set(offers.map((o) => o.seller))].map(async (s) => [s, (await c.reputation({ seller: s })).result])),
   );
@@ -33,6 +48,8 @@ export async function GET(req: Request) {
     pool: poolR.result,
     jurorStake: Number(cfg.juror_stake) / 1e7,
     anchor: anchorKeypair().publicKey(),
+    sources,
+    priceRefused: paused,
     offers: offers.map((o) => ({
       id: o.id,
       seller: o.seller,

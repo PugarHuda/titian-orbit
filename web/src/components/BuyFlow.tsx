@@ -13,7 +13,7 @@ import { payQr } from "@/lib/payQr";
 import { useNow } from "@/lib/useNow";
 
 type OfferRow = {
-  id: number; seller: string; currency: string; price: number; fair: number; provider: string; rail: string; available: number;
+  id: number; seller: string; currency: string; price: number; fair: number | null; provider: string; rail: string; available: number;
   fills: number; volume: number; min: number; max: number; avgMin: number | null; lost: number; premiumBps: number | null; expires: number; demo?: boolean;
 };
 type Intent = {
@@ -116,6 +116,8 @@ export function BuyFlow({
   const [ev, setEv] = useState<Evidence | null>(null);
   const [note, setNote] = useState("");
   const [panel, setPanel] = useState({ k: 2, n: 3 });
+  const [sources, setSources] = useState<Record<string, number | null>>({});
+  const [refused, setRefused] = useState<Record<string, string | null>>({});
   const [cctp, setCctp] = useState<number | null>(null); // CCTP destination chain chosen for this order
   const [muxTo, setMuxTo] = useState(""); // an exchange deposit (M…) this order pays instead
 
@@ -126,6 +128,8 @@ export function BuyFlow({
       setOffers(list);
       setFeeBps(j.feeBps ?? 25);
       setPanel({ k: j.arbiterK ?? 1, n: j.arbiters?.length ?? 1 });
+      setSources(j.sources ?? {});
+      setRefused(j.priceRefused ?? {});
       const preset = list.find((o) => o.id === presetOffer);
       setCurrency(preset?.currency ?? list[0]?.currency ?? "");
       if (preset) setOfferId(preset.id);
@@ -293,7 +297,7 @@ export function BuyFlow({
 
   const left = intent ? Math.max(0, Math.floor(intent.expires - now)) : 0;
   const shownUsdc = intent ? usdc(intent.amount) - usdc(intent.fee) : net;
-  const delta = offer ? ((offer.price - offer.fair) / offer.fair) * 100 : 0;
+  const delta = offer?.fair ? ((offer.price - offer.fair) / offer.fair) * 100 : 0;
   const isDemo = (intent?.provider ?? offer?.provider) === "demo";
 
   return (
@@ -382,7 +386,7 @@ export function BuyFlow({
                     <span className="v">
                       {o.available.toFixed(0)} USDC
                       <br />
-                      <span className="k">{o.id === best?.id ? "cheapest for this amount" : `${(((o.price - o.fair) / o.fair) * 100).toFixed(1)}% vs oracle`}</span>
+                      <span className="k">{o.id === best?.id ? "cheapest for this amount" : o.fair ? `${(((o.price - o.fair) / o.fair) * 100).toFixed(1)}% vs oracle` : "paused: price feeds disagree"}</span>
                     </span>
                   </button>
                 ))}
@@ -405,10 +409,10 @@ export function BuyFlow({
                       {payoutChoices.map((c) => <option key={c} value={c}>{c}</option>)}
                     </select>
                   </div>
-                  {offer && payoutFair && want > 0 && (() => {
+                  {offer?.fair && payoutFair && want > 0 && ((fairIn: number) => {
                     // what the money is worth at mid-market, against what the recipient gets here
                     const paid = want * offer.price;
-                    const mid = (paid / offer.fair) * payoutFair;
+                    const mid = (paid / fairIn) * payoutFair;
                     const here = want * (1 - FEE) * payoutFair;
                     const cost = 1 - here / mid;
                     const typical = mid * (1 - TYPICAL_COST);
@@ -419,7 +423,7 @@ export function BuyFlow({
                         Worldwide) they would get about {typical.toFixed(2)}, so {(here - typical).toFixed(2)} {payoutCur} less.
                       </p>
                     );
-                  })()}
+                  })(offer.fair)}
                   <div className="field">
                     <label htmlFor="po-to">Their {PAYEE[payoutCur]?.label ?? "bank account"}</label>
                     <input id="po-to" value={payoutTo} placeholder={PAYEE[payoutCur]?.example ?? "account number"} onChange={(e) => setPayoutTo(e.target.value)} />
@@ -613,10 +617,20 @@ export function BuyFlow({
       {hero && offer && (
         <aside className="float" aria-label="Oracle check">
           <div className="k">{t("Reflector oracle, time-weighted")}</div>
-          <div className="display">{offer.fair.toFixed(4)} {offer.currency}</div>
+          {offer.fair != null ? (
+            <div className="display">{offer.fair.toFixed(4)} {offer.currency}</div>
+          ) : (
+            <div>Paused: {refused[offer.currency] ?? "the price feeds do not agree"}</div>
+          )}
           <div className="k" style={{ marginTop: 10 }}>{t("Best seller")}</div>
-          <div>{offer.price.toFixed(4)} {offer.currency} ({delta >= 0 ? "+" : ""}{delta.toFixed(1)}%)</div>
+          <div>{offer.price.toFixed(4)} {offer.currency}{offer.fair != null && ` (${delta >= 0 ? "+" : ""}${delta.toFixed(1)}%)`}</div>
           <div className="k" style={{ marginTop: 10 }}>Offers more than 3% away cannot be listed or bought from.</div>
+          {(sources[offer.currency] ?? 0) > 1 && (
+            <div className="k" style={{ marginTop: 10 }}>
+              Cross-checked on-chain: {sources[offer.currency]} price sources for {offer.currency}
+              {sources.USDC ? `, USDC's 1.00 peg on ${sources.USDC} (RedStone, Reflector)` : ""}. If they disagree, new orders pause.
+            </div>
+          )}
         </aside>
       )}
     </div>
