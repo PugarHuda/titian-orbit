@@ -2,7 +2,7 @@
 # journeys end to end on testnet. No secrets: every run makes fresh accounts.
 name: live
 on:
-  schedule: [{ cron: "17 */6 * * *" }]
+  # no schedule here: the Build Your Bridge repo keeps its own live checks running; this one runs on demand
   workflow_dispatch:
 jobs:
   anchor-tests:
