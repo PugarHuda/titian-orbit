@@ -9,7 +9,8 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --test test/*.test.ts",
-    "judge": "node scripts/judge.ts"
+    "judge": "node scripts/judge.ts",
+    "cctp": "node scripts/cctp-buy.ts"
   },
   "dependencies": {
     "@creit.tech/stellar-wallets-kit": "^2.8.0",

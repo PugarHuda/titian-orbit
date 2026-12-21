@@ -22,6 +22,13 @@ anchor, printing a link for each step. It also runs in [`live.yml`](.github/work
 | 7 | Real Reclaim proofs verify, including a PayPal sandbox payment | `cargo test verifies_real_reclaim_attestor_signature` and `verifies_a_real_paypal_sandbox_payment_proof`; proof files in [`docs/paypal-proof-7.json`](docs/paypal-proof-7.json) | Build Your Bridge |
 | 8 | A real-rail order settled end to end: a 2.00 USD PayPal sandbox payment proven by Reclaim's public attestor | order #7 on contract v1.3.1, tx [`d9bcbe70…`](https://stellar.expert/explorer/testnet/tx/d9bcbe708d936bbb2d9f30a881b36ddebbb72a3cf4d058a054881d174937014a) | Build Your Bridge |
 
+## Cross-chain
+
+| # | Claim | Evidence | When |
+|---|---|---|---|
+| 17 | A buyer can pay by bank and receive the USDC on Base: the escrow's settlement burns it through Circle CCTP and Circle mints it on Base Sepolia | `on_settle` in [`contracts/cctp-hook/src/lib.rs`](contracts/cctp-hook/src/lib.rs); settlement [`e51cd5db…`](https://stellar.expert/explorer/testnet/tx/e51cd5db8c140f63d5df723ef950e28403f3e034375e9d8fa415b0953e10c1bb), Base Sepolia mint [`0x38689e69…`](https://sepolia.basescan.org/tx/0x38689e690d6054b96e04dfc1fa2c80ad5a8ac9633827af75aea3dd847f21c269); `cd web && npm run cctp` replays it | Full Orbit |
+| 18 | Only the escrow can make the hook burn, and without a destination the buyer is paid on Stellar as before | `cargo test -p titian-cctp-hook` (5 tests) | Full Orbit |
+
 ## Anchor and wallets
 
 | # | Claim | Evidence | When |

@@ -53,27 +53,17 @@ Then `set_escrow` went back to v1.4. Amount 1.0000003 USDC: the hook burned 1.00
 - Base Sepolia mint: [`0xd76ff72f…`](https://sepolia.basescan.org/tx/0xd76ff72fcc6e1709de8810a9e131a1ee99a29d3e7960c4482136b588fe1b2195), status 1. The recipient's balance went from 0.94 to **1.88 USDC**.
 - `set_escrow(v1.4)` restored: [`a64ecb7c…`](https://stellar.expert/explorer/testnet/tx/a64ecb7ca4d2bb078e5508a1f4e618735db8301c76155976d7251802b2bc8431)
 
-## Through the live escrow
+## Through the live escrow, end to end (2026-12-21)
 
-Not played here: it needs an order to settle. A buyer with an open v1.4 order (not a remittance: `set_hook` refuses those):
+`cd web && npm run cctp` plays it with a new wallet and no Titian keys. One run, on escrow v1.4 `CAZOT6X7…`:
 
-```sh
-stellar contract invoke --id CAZOT6X7… --source <buyer> -- set_hook --intent_id <id> --hook CBBLIPVP…
-stellar contract invoke --id CBBLIPVP… --source <buyer> -- set_destination --intent_id <id> --buyer <buyer> \
-  --domain 6 --mint_recipient 000000000000000000000000<evm address, no 0x> --max_fee 540000
-```
+- Order #51 reserved on a demo-rail EUR offer: pay 4.72 EUR for 5 USDC.
+- The buyer names the hook: `set_hook` [`69cf5298…`](https://stellar.expert/explorer/testnet/tx/69cf52984a96cdcd3aaac5f3022d0ca43b2fb5794b1a2648f9ad015e7e9bd87e),
+  and the Base Sepolia address: `set_destination` [`9c269aab…`](https://stellar.expert/explorer/testnet/tx/9c269aab43069e6d820235a6a5e361255303f2a901a2af5fe476cd40efb15550).
+- The proof settles the order. In the same transaction the escrow pays the hook and the hook burns through CCTP:
+  [`e51cd5db…`](https://stellar.expert/explorer/testnet/tx/e51cd5db8c140f63d5df723ef950e28403f3e034375e9d8fa415b0953e10c1bb).
+- Iris: `complete`, forward `CONFIRMED`. Base Sepolia mint by Circle's forwarder:
+  [`0x38689e69…`](https://sepolia.basescan.org/tx/0x38689e690d6054b96e04dfc1fa2c80ad5a8ac9633827af75aea3dd847f21c269).
+- `0x03Ef2038E5cd177f6d339bD947d34C3595bF8139` holds **4.933928 USDC** on Base Sepolia (4.9875 after the 0.25% fee, less Circle's forwarding fee).
 
-Then settle as usual. The escrow's `hook_called` event shows `pulled`, and the hook's `burned` event shows the burn.
-`GET /api/cctp?tx=<settlement tx hash>` follows it to the Base mint. For v1.5, the admin runs `set_escrow --escrow <v1.5 id>`.
-
-## Web
-
-- `web/src/lib/cctp.ts`: `hookConfig()`, `forwardFee(domain)`, `evmToBytes32()`, `setDestinationTx(buyer, intentId, domain, evm)` (unsigned XDR for the wallet), and `burnStatus(txHash)`.
-- `web/src/app/api/cctp/route.ts`:
-  - `GET` returns the config plus the chains and their fee caps.
-  - `GET ?tx=` returns the Iris status and mint link.
-  - `POST {buyer,intentId,domain,evm}` returns `{xdr}`.
-- `NEXT_PUBLIC_CCTP_HOOK` overrides the hook id.
-
-On this machine the ISP hijacks DNS for `*.circle.com`. `curl --resolve iris-api-sandbox.circle.com:443:104.18.26.249` gets through.
-Vercel is not affected.
+v1.4's `set_hook` refuses remittance orders (those with `onward` set), so this path is for buyers.

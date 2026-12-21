@@ -74,6 +74,7 @@ Everything after that tag is work for **Stellar Hacks: Full Orbit**:
 |---|---|
 | `npm run judge`: one command from a clean clone re-checks the anchor, the five forged-proof refusals and one on-chain settlement | [`web/scripts/judge.ts`](web/scripts/judge.ts) |
 | Its own deployment, home domain and scheduled live checks (judge run, SDF anchor tests, wallet journeys) | https://titian-orbit.vercel.app, [`live.yml`](.github/workflows/live.yml) |
+| **Pay by bank, receive USDC on Base.** A CCTP hook contract the escrow calls at settlement burns the buyer's USDC through Circle CCTP v2; Circle's forwarder mints it on Base Sepolia, so the buyer needs no EVM gas. Played through the live escrow: settlement [`e51cd5db…`](https://stellar.expert/explorer/testnet/tx/e51cd5db8c140f63d5df723ef950e28403f3e034375e9d8fa415b0953e10c1bb), Base mint [`0x38689e69…`](https://sepolia.basescan.org/tx/0x38689e690d6054b96e04dfc1fa2c80ad5a8ac9633827af75aea3dd847f21c269). `npm run cctp` replays it | [`contracts/cctp-hook`](contracts/cctp-hook), [`docs/cctp.md`](docs/cctp.md), hook [`CBBLIPVP…`](https://stellar.expert/explorer/testnet/contract/CBBLIPVPHJPOKOHRLJ56QHD57IO2J56KR5MUDGLYA6EXQXFND336AT4Q) |
 | `AGENTS.md` and `CLAIMS.md` | [`AGENTS.md`](AGENTS.md), [`CLAIMS.md`](CLAIMS.md) |
 
 **At a glance**
