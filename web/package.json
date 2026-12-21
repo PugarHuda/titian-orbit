@@ -8,7 +8,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "judge": "node scripts/judge.ts"
   },
   "dependencies": {
     "@creit.tech/stellar-wallets-kit": "^2.8.0",
@@ -31,5 +32,8 @@
     "eslint-config-next": "16.5.3",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
+  },
+  "engines": {
+    "node": ">=22.18"
   }
 }

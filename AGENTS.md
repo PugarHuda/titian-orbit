@@ -1,0 +1,83 @@
+# AGENTS.md
+
+How to build, test, run and deploy Titian. Plain commands, Stellar testnet only.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `contracts/ramp` | The Soroban escrow (Rust, soroban-sdk 30.1). `src/lib.rs` contract, `src/proof.rs` Reclaim claim check, `src/oracle.rs` price feeds, `src/tw.rs` Trustless Work, `src/test.rs` tests |
+| `web` | Next.js 16 app: the SEP-1/6/10/12/24/31/38 anchor (`src/app/api`, `src/lib/anchor.ts`), the pages, the relayer |
+| `web/scripts` | Journey scripts that act as a wallet or a sending anchor over public HTTP; `judge.ts` is the one-command check |
+| `scripts` | Contract deploy scripts (`deploy-testnet.sh`, `v14-testnet.sh`) |
+| `docs` | Anchor notes, the SDF anchor-test config, the security review, testnet logs |
+
+## Versions
+
+- Node 22.18+ or 24. The scripts and tests run `.ts` files directly with Node's type stripping, which older Node lacks.
+- Rust stable with the `wasm32v1-none` target, and Stellar CLI 30.1 (`stellar`), only for the contract.
+- Protocol 30 testnet. `@stellar/stellar-sdk` 17.5.
+
+## Check the live deployment (no keys)
+
+```bash
+cd web && npm ci && npm run judge                      # default target https://titian-orbit.vercel.app
+npm run judge -- http://localhost:3000                 # or any other instance
+```
+
+It funds a new wallet with Friendbot, signs in with SEP-10, opens a SEP-24 deposit, reserves an order, has the
+contract refuse five forged proofs in simulation, settles with the honest proof and checks the USDC arrived. Exit
+code 0 means all 12 checks passed.
+
+## Tests
+
+```bash
+cargo test                                   # contract tests, from the repo root
+cd web && npm ci && npx next typegen && npx tsc --noEmit && npm test
+cd web && npm run lint
+```
+
+## Run locally
+
+```bash
+cd web && npm ci
+node scripts/env-local.mjs        # writes web/.env.local with fresh testnet keys
+npm run dev                       # http://localhost:3000
+```
+
+Every environment variable is listed, without values, in `web/.env.example`. Gaian and Fystack are optional: their
+pages say so when the keys are unset. Reserving the live offers needs the live anchor's key, so a local instance
+that should trade needs its own contract: `bash scripts/deploy-testnet.sh` (stellar CLI identities `titian-admin`,
+`titian-anchor`, `titian-seller-eur`, `titian-seller-brl`) deploys, seeds and prints the id for
+`NEXT_PUBLIC_CONTRACT_ID`.
+
+## Wallet journeys (public HTTP, no Titian keys)
+
+```bash
+cd web
+node scripts/sep24-wallet.ts https://titian-orbit.vercel.app
+node scripts/sep6-wallet.ts https://titian-orbit.vercel.app
+node scripts/sep31-sender.ts https://titian-orbit.vercel.app
+node scripts/sep24-classic-withdraw.ts https://titian-orbit.vercel.app
+node scripts/cashout-wallet.ts https://titian-orbit.vercel.app   # needs Fystack and Gaian configured on the target
+npx @stellar/anchor-tests --home-domain titian-orbit.vercel.app --seps 1 6 10 12 24 31 38 -c docs/anchor-tests.json
+```
+
+Run them one at a time. Every live flow is submitted by the same anchor key, and parallel runs race for its
+sequence number.
+
+## On-chain references
+
+- Escrow (v1.4): `CAZOT6X7PXNCGSGPYICAKTTIPWVBGZ6HJYROKKFMZXY2JQFUJRGM6JF4`
+- Anchor account: `GDJJB3ODY2PQ53VLL66RRZEOAXNVNYIHLEQEH5JUBCYJW6M23WAR4O6H`
+- USDC (testnet): `USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`, SAC `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`
+- Reflector FX feed: `CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W`
+
+[`CLAIMS.md`](CLAIMS.md) maps each README claim to its transaction, function or test.
+
+## What is real and what is simulated
+
+The escrow, the on-chain proof check, the anchor, Reflector and Trustless Work are real on testnet. Fystack and
+Gaian are real APIs moving sandbox money. The PayPal rail is proven by Reclaim's public attestor against a PayPal
+sandbox payment. The "Titian Demo Bank" rail, which `npm run judge` uses, is simulated: its attestor is a test key
+the contract trusts for that rail only.

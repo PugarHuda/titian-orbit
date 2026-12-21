@@ -26,7 +26,7 @@ const env: Record<string, string> = Object.fromEntries(
   readEnv(new URL("../../.secrets.env", import.meta.url)).trim().split("\n").filter(Boolean).map((l) => l.split(/=(.*)/s).slice(0, 2)),
 );
 Object.assign(process.env, env);
-const SITE = process.env.TITIAN_URL ?? "https://titian-six.vercel.app";
+const SITE = process.env.TITIAN_URL ?? "https://titian-orbit.vercel.app";
 
 /** The recipe. Its hash (url, method, matches, redactions) is what the contract pins. */
 export const PARAMS = {

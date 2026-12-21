@@ -13,7 +13,7 @@ and the exact amount in `instructions`; the buyer proves the transfer at the lin
 reserved yet (no seller, no USDC trustline, an order already open), the transaction still exists, as
 `incomplete`, and the link finishes it. `GET /sep6/withdraw` is the classic path: USDC to the anchor with a hash memo,
 listed as a one-buyer cash-out offer to `dest`. Funding methods map to payout currencies (SEPA → EUR, PIX → BRL, …).
-Status and history are the SEP-24 records. End to end: `node web/scripts/sep6-wallet.ts https://titian-six.vercel.app`.
+Status and history are the SEP-24 records. End to end: `node web/scripts/sep6-wallet.ts https://titian-orbit.vercel.app`.
 
 The SDF anchor test suite, on SEP-1, 6, 10, 12, 24, 31 and 38 with deposit and withdraw: 128 of 138 tests pass and
 none fail. The other 10 are skipped by the suite because they need a transaction id supplied by hand. The
@@ -21,7 +21,7 @@ none fail. The other 10 are skipped by the suite because they need a transaction
 four wallet journeys (a SEP-24 deposit, a SEP-31 payout, a classic SEP-24 withdrawal and a SEP-6 deposit and withdrawal) played end to end on testnet:
 
 ```
-npx @stellar/anchor-tests --home-domain titian-six.vercel.app --seps 1 6 10 12 24 31 38 -c docs/anchor-tests.json
+npx @stellar/anchor-tests --home-domain titian-orbit.vercel.app --seps 1 6 10 12 24 31 38 -c docs/anchor-tests.json
 ```
 
 (Put any funded testnet secret in `31.sendingAnchorClientSecret` first. SEP-10's challenge check compares the
@@ -41,7 +41,7 @@ Getting there took these fixes:
 cash-out offer: their USDC stays in the escrow under their own name, and a local buyer who pays their bank and proves
 it takes it. The anchor never holds the USDC. The withdrawal id is sealed with the payee in the offer's `payee_box`, so
 `/sep24/transaction` finds the offer on-chain and reports `incomplete`, then `pending_external` while buyers fill it,
-then `completed` (or `expired` if the user closes it). `node scripts/sep24-withdraw.ts https://titian-six.vercel.app`
+then `completed` (or `expired` if the user closes it). `node scripts/sep24-withdraw.ts https://titian-orbit.vercel.app`
 runs it end to end on testnet: offer #8, settled in tx `a8bf17b4…`.
 
 SEP-12 customers on one shared account are told apart by memo.
@@ -64,7 +64,7 @@ The anchor works without a database in these ways:
   closes the payout and returns the USDC to the sending anchor with the same memo (`refunded`, with a `refunds` object). The only state, which offer a payment became, is a data entry
   on the anchor's own account, claimed with a sequence-number check so two server instances cannot list one payment
   twice. On testnet the payouts list on the simulated demo rail, like every demo purchase; `SEP31_RAIL_<CUR>` points a
-  corridor at a real Reclaim rail. `node web/scripts/sep31-sender.ts https://titian-six.vercel.app` runs the whole thing.
+  corridor at a real Reclaim rail. `node web/scripts/sep31-sender.ts https://titian-orbit.vercel.app` runs the whole thing.
 - SEP-12 answers `ACCEPTED` with no fields: on-chain buyer limits take the place of KYC at these sizes, and wallets
   that check SEP-12 before a deposit get a clear answer instead of a missing server.
 

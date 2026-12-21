@@ -1,13 +1,7 @@
 # Titian
 
-> **Continued for the Stellar Orbit hackathon.** Titian was first built for Build Your Bridge (submitted
-> 2026-12-21; that version is frozen at tag [`byb-submission`](https://github.com/PugarHuda/titian/tree/byb-submission)
-> in [PugarHuda/titian](https://github.com/PugarHuda/titian) and runs at https://titian-six.vercel.app while it is judged).
-> Everything after that tag in this repository is new work for Orbit.
-> The Orbit build runs at **https://titian-orbit.vercel.app** (judge mode: https://titian-orbit.vercel.app/judge).
-
 [![ci](https://github.com/PugarHuda/titian-orbit/actions/workflows/ci.yml/badge.svg)](https://github.com/PugarHuda/titian-orbit/actions/workflows/ci.yml)
-[![live: SDF anchor tests + wallet journeys](https://github.com/PugarHuda/titian/actions/workflows/live.yml/badge.svg)](https://github.com/PugarHuda/titian/actions/workflows/live.yml)
+[![live: judge run + SDF anchor tests + wallet journeys](https://github.com/PugarHuda/titian-orbit/actions/workflows/live.yml/badge.svg)](https://github.com/PugarHuda/titian-orbit/actions/workflows/live.yml)
 
 **Get USDC with the bank app you already use.** Titian is a peer-to-peer USDC anchor on Stellar. Sellers lock USDC in
 a Soroban escrow. A buyer pays a seller with an ordinary bank transfer, proves the transfer with a zkTLS attestation,
@@ -16,35 +10,71 @@ normal SEP-24 anchor. The money behind it comes from people instead of a license
 
 *Titian* is Indonesian for the narrow plank bridge you cross a river on.
 
-- Demo video (3:55, every click real on testnet, chapters in the description): https://youtu.be/i2C5Jz8aRuI (longer 4:53 cut with a passkey payment and judge mode: https://youtu.be/j-xZYz-5G2U)
-> transfer, five forged proofs are refused by the contract, a dispute goes to the staked jury, and USDC is cashed out
-> to a PIX QR code through Fystack and Gaian, each step linked to its testnet transaction.
->
-> | Part | Status |
-> |---|---|
-> | Soroban escrow + on-chain proof check (v1.4.0, attested build) | **Real**, Stellar testnet |
-> | SEP-1/6/10/12/24/31/38 anchor | **Real**, SDF's anchor test suite passes every 6 h |
-> | Reflector (price band, XLM bound), Trustless Work escrow | **Real**, testnet |
-> | Fystack MPC treasury + policy, Gaian QR payouts (PIX, VietQR, QRIS, QR Ph, PromptPay) | **Real APIs**, sandbox money |
-> | PayPal rail proven by Reclaim's public attestor | **Real**, PayPal sandbox |
-> | "Titian Demo Bank" rail | **Simulated**: a test attestor key, trusted only for that rail |
-> | Order book liquidity | Seeded by the team (testnet) |
->
-> Honest labels: the proofs are zkTLS attestations (Reclaim) verified on-chain with secp256k1 recovery, not a ZK
-> circuit verified on Soroban; the passkey wallet derives a Stellar key with WebAuthn PRF, not a smart wallet.
+## Check it yourself in one command
 
-- Demo video (4:53, every click real on testnet, chapters in the description): https://youtu.be/j-xZYz-5G2U (the earlier 3:07 cut: https://youtu.be/0Maf6E6wIkU)
-- Judge mode in 86 seconds, every step on testnet: https://youtu.be/nLsOD7AY-Z4 (or run it yourself at https://titian-six.vercel.app/judge)
-- Live app: https://titian-six.vercel.app (Stellar testnet)
-- Escrow contract (v1.4, live since 2026-12-20 19:35 UTC): [`CAZOT6X7PXNCGSGPYICAKTTIPWVBGZ6HJYROKKFMZXY2JQFUJRGM6JF4`](https://stellar.expert/explorer/testnet/contract/CAZOT6X7PXNCGSGPYICAKTTIPWVBGZ6HJYROKKFMZXY2JQFUJRGM6JF4).
-  Everything before that ran on v1.3.1, [`CDETTMV5…`](https://stellar.expert/explorer/testnet/contract/CDETTMV5TZLO7GS76WJ2KLQ2TEMSU77B6SVXJEO4MGWICGW5ZNLBD2SY),
-  whose history stays on-chain and on [/stats](https://titian-six.vercel.app/stats).
-- Anchor home domain for wallets: `titian-six.vercel.app`
+No keys, no accounts, no `.env`: a brand-new testnet wallet plays against the live anchor (Node 22.18+ or 24).
+
+```bash
+git clone https://github.com/PugarHuda/titian-orbit && cd titian-orbit/web && npm ci && npm run judge
+```
+
+```
+PASS  SEP-1 stellar.toml lists SEP-10 and SEP-24 endpoints
+PASS  SEP-10 challenge signed, session token issued
+PASS  SEP-24 interactive deposit opened
+PASS  order reserved in the escrow  intent #40: pay 4.72 EUR  https://stellar.expert/explorer/testnet/tx/913a3ad1…
+PASS  forged proof refused: Pay 1 cent less than the order  contract rejected: payment amount too low
+PASS  forged proof refused: Pay someone else, claim it anyway  contract rejected: payment went to the wrong recipient
+PASS  forged proof refused: Reuse a proof made for another order  contract rejected: proof was made for another intent
+PASS  forged proof refused: Replay a transfer from yesterday  contract rejected: payment is older than the intent
+PASS  forged proof refused: Edit one byte of a signed record  contract rejected: proof not signed by a trusted attestor
+PASS  honest proof verified on-chain, order settled  https://stellar.expert/explorer/testnet/tx/bfde3398…
+PASS  USDC released to the wallet  4.9875000 USDC
+PASS  SEP-24 transaction completed  completed
+12/12 checks passed
+```
+
+Every line prints its testnet link. [`CLAIMS.md`](CLAIMS.md) maps each claim in this README to a transaction, a
+contract function or a test; [`AGENTS.md`](AGENTS.md) has the build, test and deploy commands.
+
+| Part | Status |
+|---|---|
+| Soroban escrow + on-chain proof check (v1.4.0, attested build) | **Real**, Stellar testnet |
+| SEP-1/6/10/12/24/31/38 anchor | **Real**, SDF's anchor test suite runs against it on a schedule ([live.yml](.github/workflows/live.yml)) |
+| Reflector (price band, XLM bound), Trustless Work escrow | **Real**, testnet |
+| Fystack MPC treasury + policy, Gaian QR payouts (PIX, VietQR, QRIS, QR Ph, PromptPay) | **Real APIs**, sandbox money |
+| PayPal rail proven by Reclaim's public attestor | **Real**, PayPal sandbox |
+| "Titian Demo Bank" rail (the one `npm run judge` uses) | **Simulated**: a test attestor key, trusted only for that rail |
+| Order book liquidity | Seeded by the team (testnet) |
+
+Honest labels: the proofs are zkTLS attestations (Reclaim) verified on-chain with secp256k1 recovery, not a ZK
+circuit verified on Soroban; the passkey wallet derives a Stellar key with WebAuthn PRF, not a smart wallet.
+
+- Live app: https://titian-orbit.vercel.app (Stellar testnet). Judge mode, the whole product in one button:
+  https://titian-orbit.vercel.app/judge
+- Anchor home domain for wallets: `titian-orbit.vercel.app`
+- Escrow contract (v1.4): [`CAZOT6X7PXNCGSGPYICAKTTIPWVBGZ6HJYROKKFMZXY2JQFUJRGM6JF4`](https://stellar.expert/explorer/testnet/contract/CAZOT6X7PXNCGSGPYICAKTTIPWVBGZ6HJYROKKFMZXY2JQFUJRGM6JF4)
 - Verified build: the deployed WASM (sha256 `75a4b863…fd857d8d0`) is the one GitHub Actions built from tag
   [`v1.4.0`](https://github.com/PugarHuda/titian/releases/tag/v1.4.0), with a signed build-provenance attestation
-  (`gh attestation verify titian-ramp_v1.4.0.wasm -R PugarHuda/titian`). The release run also submits the build to
-  stellar.expert's source validation; that badge only appears for builds from stellar.expert's own workflow, which
-  still pins Stellar CLI 28 (soroban-sdk 30 needs 30), so the GitHub attestation is the check that holds today.
+  (`gh attestation verify titian-ramp_v1.4.0.wasm -R PugarHuda/titian`).
+- Videos (recorded on the Build Your Bridge build, same product): 3:55 https://youtu.be/i2C5Jz8aRuI ·
+  judge mode in 86 s https://youtu.be/nLsOD7AY-Z4
+
+## Where this comes from, and what is new
+
+Titian was first built for **Build Your Bridge** (Stellar Passport, submitted 2026-12-21). That version is frozen at
+tag [`byb-submission`](https://github.com/PugarHuda/titian-orbit/tree/byb-submission), and also lives in
+[PugarHuda/titian](https://github.com/PugarHuda/titian) at https://titian-six.vercel.app while it is judged.
+Everything after that tag is work for **Stellar Hacks: Full Orbit**:
+[compare `byb-submission...main`](https://github.com/PugarHuda/titian-orbit/compare/byb-submission...main).
+
+**Built during Full Orbit**
+
+| What | Where |
+|---|---|
+| `npm run judge`: one command from a clean clone re-checks the anchor, the five forged-proof refusals and one on-chain settlement | [`web/scripts/judge.ts`](web/scripts/judge.ts) |
+| Its own deployment, home domain and scheduled live checks (judge run, SDF anchor tests, wallet journeys) | https://titian-orbit.vercel.app, [`live.yml`](.github/workflows/live.yml) |
+| `AGENTS.md` and `CLAIMS.md` | [`AGENTS.md`](AGENTS.md), [`CLAIMS.md`](CLAIMS.md) |
 
 **At a glance**
 - **Buy:** pay a seller from your own bank or PayPal; a zkTLS proof of that transfer, checked on-chain, releases the USDC.
@@ -72,7 +102,7 @@ flowchart TD
 
 ## Three minutes, for judges
 
-**One minute instead:** https://titian-six.vercel.app/judge → **Run the whole tour**. It plays a new user on testnet:
+**One minute instead:** https://titian-orbit.vercel.app/judge → **Run the whole tour**. It plays a new user on testnet:
 a test wallet reserves a seller's USDC, tries the five attacks below (the contract refuses each and names the
 check), settles with a proof, opens a dispute on a second order, cashes out through SEP-6, and spends USDC on a
 Brazilian PIX QR code through Gaian, twice: once straight from the wallet, once through the anchor's Fystack MPC
@@ -81,7 +111,7 @@ up the EUR float from a demo seller when it runs low, and at the end the test wa
 seller, so judges running it at the same time do not drain the book. A recording of one run (86 s, no narration): https://youtu.be/nLsOD7AY-Z4 (also [`docs/judge-mode.mp4`](docs/judge-mode.mp4)). The steps
 below do the same by hand.
 
-1. https://titian-six.vercel.app/buy → **Test wallet** → **Reserve 10 USDC**.
+1. https://titian-orbit.vercel.app/buy → **Test wallet** → **Reserve 10 USDC**.
 2. Open **Try to cheat the contract first** and press each attack: the contract names the check that failed.
 3. **Send … and prove it**: the USDC arrives, and the page links the settlement transaction and the signed record.
 4. Back on the card, **Large order? Lock it in a Trustless Work escrow**: open one, then **prove it and release**.
@@ -98,7 +128,7 @@ below do the same by hand.
    A signed claim for that payment is in [`docs/paypal-proof-7.json`](docs/paypal-proof-7.json); `/verify` checks it
    in the browser. (The first PayPal order, #0 on the previous deployment, settled in
    [`97f4e674…`](https://stellar.expert/explorer/testnet/tx/97f4e674899856cb5083e8c747f4347c6b4b8a538dc5e5d10837c69f1935343d).)
-8. **Cash out, the way a wallet does it:** https://titian-six.vercel.app/withdraw → **Try it with a test wallet**. The page
+8. **Cash out, the way a wallet does it:** https://titian-orbit.vercel.app/withdraw → **Try it with a test wallet**. The page
    plays the wallet (Friendbot, 20 USDC from the DEX, SEP-10, SEP-24 withdraw), then you list the USDC as a cash-out
    offer to any account. The status line is what a wallet's `/transaction` poll returns; the next buyer in that
    currency is matched to your offer.
@@ -338,7 +368,7 @@ Moved to [`docs/anchor.md`](docs/anchor.md) to keep this README short.
 | Trustless Work single-release escrows (REST API, XDR signed by each role; contract-to-contract `get_escrow` and `resolve_dispute`) | large orders, released after `prove_escrow`, disputes settled by `resolve_escrow` (`web/src/lib/tw.ts`, `contracts/ramp/src/tw.rs`) |
 | SEP-1 `stellar.toml`, SEP-10 web auth, SEP-12 customer, SEP-24 interactive deposit, SEP-38 quotes | `web/src/app/.well-known`, `auth`, `kyc`, `sep24`, `sep38` |
 | Classic path payments on the DEX | "Get testnet USDC" for sellers |
-| Stellar Wallets Kit (Freighter, xBull, Albedo, Lobstr, Hana, …) | sellers sign `create_offer`, `close_offer`, `seller_release`, `dispute`, `add_evidence`; jurors sign `join_panel`, `leave_panel` and `vote` |
+| Stellar Wallets Kit (Varial, formerly Freighter, xBull, Albedo, Lobstr, Hana, …) | sellers sign `create_offer`, `close_offer`, `seller_release`, `dispute`, `add_evidence`; jurors sign `join_panel`, `leave_panel` and `vote` |
 | SEP-31 receive, classic payments with hash memos, account data entries | `web/src/app/sep31`, `web/src/lib/sep31.ts` |
 | Fystack MPC wallet on Stellar testnet (Ed25519 API key, policies, approvals, webhooks) | the anchor's treasury: cash-out USDC lands in MPC custody, refills of the hot account follow a written policy (`web/src/lib/fystack.ts`, `web/src/lib/treasury.ts`) |
 | Gaian v2 API (PIX QR, `chainId` 148, USDC on Stellar) | spend the USDC at any PIX merchant: Gaian builds the Stellar payment, the buyer signs it (`web/src/lib/gaian.ts`) |
@@ -355,11 +385,11 @@ why there is no IDR rail.
 
 ## Try it
 
-1. **In the browser:** open https://titian-six.vercel.app, choose **Test wallet** (a sponsored account with 0 XLM)
+1. **In the browser:** open https://titian-orbit.vercel.app, choose **Test wallet** (a sponsored account with 0 XLM)
    or connect any Stellar wallet, reserve some USDC, then press **Send … and prove it**. The web app signs in with SEP-10 too, so an
    order can only be opened by the account that will receive the USDC. The page shows the settlement transaction and the signed transfer record.
 2. **From a real Stellar wallet:** at https://demo-wallet.stellar.org, generate a keypair, choose **Add asset** with
-   `USDC` and home domain `titian-six.vercel.app`, add the trustline, then pick **SEP-24 Deposit**.
+   `USDC` and home domain `titian-orbit.vercel.app`, add the trustline, then pick **SEP-24 Deposit**.
 3. **As a seller, or to cash out:** open `/sell` and connect a wallet on testnet. **Get 200 testnet USDC** swaps XLM on
    the DEX. Then list an offer, or choose **Cash out to my bank** to offer USDC at the oracle rate. If your price is
    more than 3% from the oracle rate, the contract refuses the offer. Orders on your offers appear with **release**
@@ -373,7 +403,7 @@ why there is no IDR rail.
 6. **Large orders (Trustless Work):** signed in on the buy card, open **Large order? Lock it in a Trustless Work
    escrow** for the demo seller, or, as a seller on `/sell`, use **Large order for one buyer** to have your own wallet
    deploy, fund and register an escrow, and send the buyer its `/escrow/<id>` page.
-7. **From a script:** `node web/scripts/sep24-wallet.ts https://titian-six.vercel.app` plays the wallet side of the
+7. **From a script:** `node web/scripts/sep24-wallet.ts https://titian-orbit.vercel.app` plays the wallet side of the
    protocol (SEP-1 → SEP-10 → SEP-24 → reserve → prove → poll status). `node web/scripts/smoke.ts` runs, on testnet, a
    purchase by a sponsored 0-XLM buyer, a remittance that becomes a BRL cash-out offer, and a dispute with a note,
    two panel votes and a slashed bond.
@@ -400,7 +430,7 @@ sends Gaian's test identity, and refuses to outside the sandbox, where the user 
 
 ## Fystack + Gaian: cash out to any QR code through the anchor's treasury (sponsored track)
 
-https://titian-six.vercel.app/cashout (75 s recording of one full run, no narration: https://youtu.be/2umRwpUBtz8). Paste a PIX, VietQR, Indonesian QRIS, Philippine QR Ph or Thai PromptPay code (or leave it empty for a sample code) and
+https://titian-orbit.vercel.app/cashout (75 s recording of one full run, no narration: https://youtu.be/2umRwpUBtz8). Paste a PIX, VietQR, Indonesian QRIS, Philippine QR Ph or Thai PromptPay code (or leave it empty for a sample code) and
 pay it with USDC. No local buyer is needed, and the anchor never holds the user's USDC in a hot key:
 
 ```
@@ -438,7 +468,7 @@ When something goes wrong the user is never left waiting on a person:
   screening is approved.
 - **Any asset in:** a path payment counts. A wallet holding only XLM pays the QR, the DEX converts, and the treasury
   still receives exactly the USDC. The app asks Horizon for the best XLM→USDC path, then checks it against Reflector's
-  CEX/DEX XLM price ([`/api/fair?c=XLM`](https://titian-six.vercel.app/api/fair?c=XLM)): the user pays at most 2% over
+  CEX/DEX XLM price ([`/api/fair?c=XLM`](https://titian-orbit.vercel.app/api/fair?c=XLM)): the user pays at most 2% over
   the best path and 3% over the oracle, and nothing at all if the book is more than 3% worse than the oracle. The DEX
   cannot vouch for its own price; the oracle can.
 - **Pay from a phone:** a SEP-7 `web+stellar:pay` link and QR for the quote. Any wallet holding the signed-in account
@@ -459,12 +489,12 @@ code>&dest_extra=<BRL>` (or `QR_VN`, `QR_ID` for Indonesian QRIS, `QR_PH`, `QR_T
 `/sep6/transaction` settles it once the payment is on the ledger (`pending_user_transfer_start` → `pending_anchor` →
 `completed`, or `refunded`). Live CI plays it, paid in XLM.
 
-**Proof of reserves and policy as code.** [`/api/treasury`](https://titian-six.vercel.app/api/treasury) returns a payload
+**Proof of reserves and policy as code.** [`/api/treasury`](https://titian-orbit.vercel.app/api/treasury) returns a payload
 signed with the anchor's key (`titian.reserves.v2`): the assets (the treasury's USDC on the ledger and per Fystack, any
 indexer lag shown, not hidden, and the hot float) and the liabilities (USDC held for sellers in their own Fystack
 vaults, which is theirs, not the anchor's). `/cashout` checks it in the browser: the signer must be the stellar.toml
 `SIGNING_KEY`, the ed25519 signature must hold, and every balance is re-read from Horizon and must match exactly. The refill policy lives in the repo ([`web/src/lib/fystack-policy.json`](web/src/lib/fystack-policy.json));
-[`/api/treasury?check=policy`](https://titian-six.vercel.app/api/treasury?check=policy) runs each rule through Fystack's
+[`/api/treasury?check=policy`](https://titian-orbit.vercel.app/api/treasury?check=policy) runs each rule through Fystack's
 `POST /policies/rules/validate` and checks that the live policy is the active one, and live CI fails if not.
 
 **Seller vaults.** On `/sell`, a seller can open a Fystack MPC wallet of their own (created through the API, its USDC
@@ -488,7 +518,7 @@ What else is Fystack's here: the treasury is an MPC wallet created through the A
 every API call is signed with an Ed25519 client key (`ACCESS-SIGN` over `method/path/timestamp/body`);
 [`/api/fystack`](web/src/app/api/fystack/route.ts) receives the workspace's webhooks and verifies each against the
 workspace's Ed25519 verification key before recording it (deduplicated by `idempotency_key`);
-[`/api/treasury`](https://titian-six.vercel.app/api/treasury) shows the treasury's balances, on-hold amounts, policy,
+[`/api/treasury`](https://titian-orbit.vercel.app/api/treasury) shows the treasury's balances, on-hold amounts, policy,
 last movements and Gaian's reference rates for its nine markets (IDR, VND, PHP, BRL, THB, ARS, PEN, BOB, COP).
 Tests for both signing schemes and the webhook check: [`web/test/partners.test.ts`](web/test/partners.test.ts).
 The journey runs in [live CI](.github/workflows/live.yml) as [`web/scripts/cashout-wallet.ts`](web/scripts/cashout-wallet.ts).
@@ -557,13 +587,13 @@ environment. Gaian's direct bank transfer payouts are production-only, so QR cod
   source (see roadmap), not deployed, because redeploying would change the contract id every live record points at.
 - **SEP-24 withdraw asks the wallet to sign an offer, not to send a payment.** The user signs their own cash-out offer
   rather than sending USDC to the anchor, so the anchor never takes custody. A wallet that can sign in the page
-  (Freighter, xBull, Lobstr…) does it there; any other gets a SEP-7 `web+stellar:tx` link with the simulated
+  (Varial, xBull, Lobstr…) does it there; any other gets a SEP-7 `web+stellar:tx` link with the simulated
   transaction, which it signs and submits as is (tested: tx `e2e919dd…`). The link is too big for a QR code. A wallet
   that only knows the classic flow picks "My wallet only sends USDC to the anchor": `/transaction` then gives
   `withdraw_anchor_account` and a hash memo, and the payment goes through the SEP-31 payout path (listed as a
   one-buyer cash-out offer, refunded to the wallet after two days unpaid). That option is the one place the anchor
   holds USDC, for the seconds between the payment and the listing, and the page says so. End to end:
-  `node web/scripts/sep24-classic-withdraw.ts https://titian-six.vercel.app`.
+  `node web/scripts/sep24-classic-withdraw.ts https://titian-orbit.vercel.app`.
 - **Open risks.** Anyone can reserve liquidity and never pay. That is bounded by the 1-hour expiry, one open order per
   (caller, recipient), SEP-10 sign-in on the web, and buyer limits that start at 100 USDC. A production version would
   add a small buyer deposit. Seller KYC and AML are out of scope for this prototype.
@@ -685,17 +715,18 @@ scripts/deploy-testnet.sh   build, test, deploy, seed
 
 ### How to run
 
-Nothing to install to try it: everything runs on https://titian-six.vercel.app against Stellar testnet, and
-https://titian-six.vercel.app/judge plays the whole product in one button.
+Nothing to install to try it: everything runs on https://titian-orbit.vercel.app against Stellar testnet, and
+https://titian-orbit.vercel.app/judge plays the whole product in one button.
 
-Locally, against the live testnet contract (Node 24+, Rust + the `stellar` CLI only for the contract):
+Locally, against the live testnet contract (Node 22.18+ or 24, Rust + the `stellar` CLI only for the contract):
 
 ```bash
-cargo test                                   # 52 contract tests (contracts/ramp)
+cd web && npm ci && npm run judge         # the whole claim set against the live anchor, no keys (12 checks)
+cd .. && cargo test                         # contract tests (contracts/ramp)
 cd web && npm ci && npm test                 # unit tests: sessions, sealing, signing schemes, webhook check
 node scripts/env-local.mjs                   # writes web/.env.local with fresh testnet keys (see .env.example)
 npm run dev                                  # http://localhost:3000
-node scripts/cashout-wallet.ts https://titian-six.vercel.app   # any journey script, against live or http://localhost:3000
+node scripts/cashout-wallet.ts https://titian-orbit.vercel.app   # any journey script, against live or http://localhost:3000
 ```
 
 A fresh local key can sign in, quote and read everything, but the live offers are gated by the live anchor's key,

@@ -2,7 +2,8 @@
 # journeys end to end on testnet. No secrets: every run makes fresh accounts.
 name: live
 on:
-  # no schedule here: the Build Your Bridge repo keeps its own live checks running; this one runs on demand
+  # offset from the Build Your Bridge repo's checks (:17 every 6 h), which share the anchor key
+  schedule: [{ cron: "47 3-23/6 * * *" }]
   workflow_dispatch:
 jobs:
   anchor-tests:
@@ -23,7 +24,7 @@ jobs:
               c["31"].sendingAnchorClientSecret = kp.secret();
               require("fs").writeFileSync("cfg.json", JSON.stringify(c));
             });'
-      - run: npx -y @stellar/anchor-tests --home-domain titian-six.vercel.app --seps 1 6 10 12 24 31 38 -c cfg.json
+      - run: npx -y @stellar/anchor-tests --home-domain titian-orbit.vercel.app --seps 1 6 10 12 24 31 38 -c cfg.json
   wallet-journeys:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: web } }
@@ -32,23 +33,25 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm, cache-dependency-path: web/package-lock.json }
       - run: npm ci
+      - name: The judge run (npm run judge): SEP-10, SEP-24, five forged proofs refused, one honest proof settled
+        run: npm run judge
       - name: SEP-24 deposit, from a wallet's side
-        run: node scripts/sep24-wallet.ts https://titian-six.vercel.app
+        run: node scripts/sep24-wallet.ts https://titian-orbit.vercel.app
       - name: SEP-31 payout, from a sending anchor's side
-        run: node scripts/sep31-sender.ts https://titian-six.vercel.app
+        run: node scripts/sep31-sender.ts https://titian-orbit.vercel.app
       - name: SEP-24 withdraw, from a classic wallet's side
-        run: node scripts/sep24-classic-withdraw.ts https://titian-six.vercel.app
+        run: node scripts/sep24-classic-withdraw.ts https://titian-orbit.vercel.app
       - name: SEP-6 deposit and withdraw, from a wallet's side
-        run: node scripts/sep6-wallet.ts https://titian-six.vercel.app
+        run: node scripts/sep6-wallet.ts https://titian-orbit.vercel.app
       - name: A transaction whose sequence number another request used is rebuilt and lands (shared anchor key)
         run: node scripts/seq-race.ts
       - name: Top up the demo EUR float judge mode draws on, if it is low
-        run: curl -fsS -X POST https://titian-six.vercel.app/api/liquidity && curl -fsS https://titian-six.vercel.app/api/liquidity
+        run: curl -fsS -X POST https://titian-orbit.vercel.app/api/liquidity && curl -fsS https://titian-orbit.vercel.app/api/liquidity
       - name: Fystack policy as code (web/src/lib/fystack-policy.json) passes Fystack's validator and is active
-        run: curl -fsS "https://titian-six.vercel.app/api/treasury?check=policy"
+        run: curl -fsS "https://titian-orbit.vercel.app/api/treasury?check=policy"
       - name: Cash out to a PIX QR through the Fystack treasury and Gaian, then through SEP-6 paid in XLM
-        run: node scripts/cashout-wallet.ts https://titian-six.vercel.app
+        run: node scripts/cashout-wallet.ts https://titian-orbit.vercel.app
       - name: Cash out to an Indonesian QRIS code (IDR) the same way
-        run: COUNTRY=ID SEP7=1 node scripts/cashout-wallet.ts https://titian-six.vercel.app
+        run: COUNTRY=ID SEP7=1 node scripts/cashout-wallet.ts https://titian-orbit.vercel.app
       - name: Cash out to a Philippine QR Ph and a Thai PromptPay code
-        run: COUNTRY=PH node scripts/cashout-wallet.ts https://titian-six.vercel.app && COUNTRY=TH node scripts/cashout-wallet.ts https://titian-six.vercel.app
+        run: COUNTRY=PH node scripts/cashout-wallet.ts https://titian-orbit.vercel.app && COUNTRY=TH node scripts/cashout-wallet.ts https://titian-orbit.vercel.app

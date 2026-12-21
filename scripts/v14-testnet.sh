@@ -56,7 +56,7 @@ invoke titian-admin set_provider --name demo --spec "{\"provider_hash\":\"$(hex 
 invoke titian-admin set_policy --fee_bps 25 --fee_to titian-admin --arbiters "[\"$(addr v14-j1)\",\"$(addr v14-j2)\",\"$(addr v14-j3)\"]" --arbiter_k 2 --bond_bps 500 --base_limit 1000000000 --max_limit 10000000000 >/dev/null
 step "Admin names a three-juror panel, two votes decide"
 
-PRICE=$(curl -s "https://titian-six.vercel.app/api/fair?c=EUR" | grep -oE '"fair":[0-9.]+' | cut -d: -f2 | awk '{ printf "%d", $1 * 1e7 }')
+PRICE=$(curl -s "https://titian-orbit.vercel.app/api/fair?c=EUR" | grep -oE '"fair":[0-9.]+' | cut -d: -f2 | awk '{ printf "%d", $1 * 1e7 }')
 OFFER=$(invoke v14-seller create_offer --seller v14-seller --amount 250000000 --currency EUR --price_e7 "$PRICE" --provider demo \
   --payee_hash "$(printf '%064d' 7)" --payee_box "$(hex sealed)" --terms '{"min_order":"0","max_order":"0","gate":null,"premium_bps":null}')
 step "Seller lists 25 USDC (offer $OFFER, bond 1.25 USDC)"

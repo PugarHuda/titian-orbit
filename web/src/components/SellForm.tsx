@@ -260,7 +260,7 @@ export function SellForm({ withdraw: w24 }: { withdraw?: { token: string; txid: 
     return (
       <div className="panel centered">
         <h2>{t("Connect your wallet")}</h2>
-        <p className="sub">Listing USDC needs a wallet that can sign on testnet: Freighter, xBull, Lobstr, Albedo, Hana and others work.</p>
+        <p className="sub">Listing USDC needs a wallet that can sign on testnet: Varial (formerly Freighter), xBull, Lobstr, Albedo, Hana and others work.</p>
         <button className="btn light wide" onClick={connect}>{t("Connect a wallet")}</button>
         {w24 && (
           <button type="button" className="btn ghost wide mt" onClick={() => { setSep7Mode(true); setAddr(w24.account); refresh(w24.account); }}>

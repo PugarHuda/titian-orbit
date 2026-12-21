@@ -2,7 +2,7 @@
 // key and a demo attestor key. With them `npm run dev` serves every page, SEP-1/10/12/38 and the
 // wallet journeys against your own server. Reserving the live contract's offers needs the key the
 // offers are gated by, so for the full flow deploy your own instance (bash scripts/deploy-testnet.sh)
-// or point the journey scripts at https://titian-six.vercel.app.
+// or point the journey scripts at https://titian-orbit.vercel.app.
 import fs from "node:fs";
 import { randomBytes } from "node:crypto";
 import { Keypair } from "@stellar/stellar-sdk";

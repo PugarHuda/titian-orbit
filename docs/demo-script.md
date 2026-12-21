@@ -43,8 +43,8 @@ Have a terminal open in `titian/web` for the last shot.
 
 ## 2:30 – 2:50  It is a real anchor
 
-**Screen:** https://demo-wallet.stellar.org with asset `USDC` / `titian-six.vercel.app`, or the README screenshot of
-the completed deposit. Optionally run `node scripts/sep24-wallet.ts https://titian-six.vercel.app`.
+**Screen:** https://demo-wallet.stellar.org with asset `USDC` / `titian-orbit.vercel.app`, or the README screenshot of
+the completed deposit. Optionally run `node scripts/sep24-wallet.ts https://titian-orbit.vercel.app`.
 
 > "To any Stellar wallet Titian is a normal SEP-24 anchor: SEP-1, 10, 12, 24, 31 and 38, with no database. Every
 > deposit's status lives in the contract."
