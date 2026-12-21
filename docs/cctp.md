@@ -98,5 +98,7 @@ contract, so a burn towards Stellar (domain 27) mints into Circle's CctpForwarde
 
 The Arc RPC defaults to `https://rpc.testnet.arc.network`; set `ARC_RPC` to use another. On `/sell`, **Bring USDC
 from Arc or Base** does steps 1–3 from an EVM wallet in the browser (MetaMask or similar), or completes a burn
-made elsewhere from its hash. It has not been clicked through with a real browser wallet: the round trip above uses the
-same calls from a script.
+made elsewhere from its hash. Clicked through on the live site with a browser wallet (an EIP-1193 provider whose key
+signs in the test script), into the passkey smart wallet `CBDXDXJK…CTNJ`, which holds no XLM: Arc burn
+[`0xcfcf5e84…`](https://testnet.arcscan.app/tx/0xcfcf5e84ee8f7f00104fddeb2babe5c5b3ac7041e625b4903776b7b37939a686),
+received on Stellar [`8decc2a2…`](https://stellar.expert/explorer/testnet/tx/8decc2a25debcf958bba28cc521de0aaa4fc29d932981ff23c018dfcb0364987), 4 USDC.

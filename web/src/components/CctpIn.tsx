@@ -75,35 +75,45 @@ export function CctpIn() {
   const busy = !!step;
   const okRecipient = /^[GCM][A-Z2-7]{55}([A-Z2-7]{13})?$/.test(recipient.trim());
   return (
-    <details className="card">
-      <summary>Bring USDC from Arc or Base (Circle CCTP)</summary>
-      <p className="sub">
+    <section className="panel mt" style={{ maxWidth: 640 }}>
+      <h2>Bring USDC from Arc or Base</h2>
+      <p className="note">
         Hold USDC on another chain? Burn it there through Circle CCTP and it is minted to your Stellar address, ready to put
         on offer. Circle&apos;s forwarder receives it on Stellar and Titian completes the transfer for you, so a wallet with
-        no XLM works too. A G… account needs a USDC trustline. Testnet: Arc pays gas in USDC; Base Sepolia needs a little ETH.
+        no XLM works too; a G… account needs a USDC trustline. Testnet: Arc pays gas in USDC, Base Sepolia needs a little ETH.
       </p>
-      <label htmlFor="cin-to">Your Stellar address</label>
-      <input id="cin-to" placeholder="G…, C… or M…" value={recipient} onChange={(e) => setRecipient(e.target.value)} disabled={busy} />
-      <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-        <select aria-label="Source chain" value={domain} onChange={(e) => setDomain(Number(e.target.value))} disabled={busy}>
-          <option value={26}>Arc Testnet</option>
-          <option value={6}>Base Sepolia</option>
-        </select>
-        <input aria-label="Amount of USDC" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} disabled={busy} />
+      <div className="field">
+        <label htmlFor="cin-to">Your Stellar address</label>
+        <input id="cin-to" placeholder="G…, C… or M…" value={recipient} onChange={(e) => setRecipient(e.target.value)} disabled={busy} />
       </div>
-      <button className="btn light wide" disabled={busy || !okRecipient || !(Number(amount) > 0)} onClick={() => go(true)}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+        <div className="field">
+          <label htmlFor="cin-chain">From</label>
+          <select id="cin-chain" value={domain} onChange={(e) => setDomain(Number(e.target.value))} disabled={busy}>
+            <option value={26}>Arc Testnet</option>
+            <option value={6}>Base Sepolia</option>
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="cin-amt">Amount of USDC</label>
+          <input id="cin-amt" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))} disabled={busy} />
+        </div>
+      </div>
+      <button type="button" className="btn light wide mt" disabled={busy || !okRecipient || !(Number(amount) > 0)} onClick={() => go(true)}>
         {step || `Burn ${amount} USDC with my EVM wallet`}
       </button>
-      <label htmlFor="cin-burn" className="mt">Already burned? Paste the transaction hash</label>
-      <input id="cin-burn" placeholder="0x…" value={burn} onChange={(e) => setBurn(e.target.value.trim())} disabled={busy} />
-      <button className="btn ghost wide" disabled={busy || !/^0x[0-9a-fA-F]{64}$/.test(burn)} onClick={() => go(false)}>Complete it on Stellar</button>
+      <div className="field">
+        <label htmlFor="cin-burn">Already burned? The transaction hash</label>
+        <input id="cin-burn" placeholder="0x…" value={burn} onChange={(e) => setBurn(e.target.value.trim())} disabled={busy} />
+      </div>
+      <button type="button" className="btn wide mt" disabled={busy || !/^0x[0-9a-fA-F]{64}$/.test(burn)} onClick={() => go(false)}>Complete it on Stellar</button>
       {done && (
-        <p className="sub">
+        <p className="okmsg" role="status">
           {done.amount ? `${Number(done.amount) / 1e6} USDC` : "The USDC"} arrived on Stellar.{" "}
-          <a href={`${EXPERT}/tx/${done.hash}`} target="_blank" rel="noreferrer" className="dot">see the mint</a>
+          <a href={`${EXPERT}/tx/${done.hash}`} target="_blank" rel="noreferrer">see the mint</a>
         </p>
       )}
-      {err && <p className="err">{err}</p>}
-    </details>
+      {err && <p className="err" role="alert">{err}</p>}
+    </section>
   );
 }
