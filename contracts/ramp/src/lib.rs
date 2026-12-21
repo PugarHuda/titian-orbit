@@ -18,12 +18,16 @@ mod proof;
 mod tw;
 #[cfg(test)]
 mod test;
+/// Random-action harness shared by `cargo test` and the cargo-fuzz target in `fuzz/`.
+#[cfg(any(test, feature = "testutils"))]
+pub mod harness;
 
-use oracle::{Asset, ReflectorClient};
+pub use oracle::{Guard, Source};
+use oracle::{Asset, ReflectorClient, USD_SCALE};
 use tw::TwClient;
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, token,
-    xdr::ToXdr, Address, Bytes, BytesN, Env, IntoVal, Map, String, Symbol, Val, Vec,
+    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, symbol_short, token,
+    xdr::ToXdr, Address, Bytes, BytesN, Env, IntoVal, Map, MuxedAddress, String, Symbol, Val, Vec,
 };
 
 /// Fixed-point scale for prices: fiat units per 1 USDC, times 10^7.
@@ -91,6 +95,12 @@ pub enum Error {
     BadReveal = 45,
     /// Mediation: no split proposed, or the proposer tried to accept its own.
     NoSplit = 46,
+    /// Fewer fresh price sources than the admin's quorum: some are stale or missing.
+    OracleQuorum = 47,
+    /// A price source strays from the reference further than the admin's bound.
+    OracleDiverged = 48,
+    /// USDC is further from 1.00 USD than the peg guard allows.
+    Depegged = 49,
 }
 
 /// Highest protocol fee the admin can ever set: 1%.
@@ -446,6 +456,10 @@ enum Key {
     RailRisk(Symbol),
     /// Post-settlement hook: a contract the buyer named to receive the USDC (swap, deposit, pay).
     Hook(u64),
+    /// Extra price sources for a currency, or for `USDC` (the peg).
+    Guard(Symbol),
+    /// Where an intent's USDC goes instead of the recipient's wallet, as a (muxed) strkey.
+    Payout(u64),
 }
 
 /// A post-settlement hook ran: `pulled` is what it took, the rest went to the buyer.
@@ -652,16 +666,54 @@ const TWAP_RECORDS: u32 = 5;
 /// Time-weighted average of the last few records (newest first): each price counts for as
 /// long as it was the current one, so one bad update cannot move the band.
 fn fair_price_e7(env: &Env, c: &Config, currency: &Symbol) -> i128 {
-    fair_price_opt(env, c, currency).unwrap_or_else(|| panic_with_error!(env, Error::NoOraclePrice))
+    fair_price_res(env, c, currency).unwrap_or_else(|e| panic_with_error!(env, e))
 }
 
-/// The same, or None when the feed is missing, stale or failing: for callers that must not
-/// fail with the oracle (a buyer's proven remittance still settles).
+/// The same, or None when the feed is missing, stale, failing or refused by a guard: for
+/// callers that must not fail with the oracle (a buyer's proven remittance still settles).
 fn fair_price_opt(env: &Env, c: &Config, currency: &Symbol) -> Option<i128> {
+    fair_price_res(env, c, currency).ok()
+}
+
+fn fair_price_res(env: &Env, c: &Config, currency: &Symbol) -> Result<i128, Error> {
+    // every price assumes 1 USDC = 1 USD: with a peg guard set, that is checked first
+    guard_check(env, &Symbol::new(env, "USDC"), USD_SCALE, 0)?;
     // Reflector quotes in USD, so it has no USD feed: a USD offer is priced against 1.00
-    if *currency == soroban_sdk::symbol_short!("USD") {
-        return Some(PRICE_SCALE);
+    if *currency == symbol_short!("USD") {
+        return Ok(PRICE_SCALE);
     }
+    let (sum_w, sum_pw, d) = twap(env, c, currency).ok_or(Error::NoOraclePrice)?;
+    let tens = 10i128.pow(d);
+    guard_check(env, currency, sum_pw / sum_w * USD_SCALE / tens, 1)?;
+    Ok(tens * PRICE_SCALE * sum_w / sum_pw)
+}
+
+/// Most sources a guard may name: each one is a cross-contract read on every priced call.
+const MAX_SOURCES: u32 = 4;
+
+/// The admin's extra sources for `key`, if any: refuses when fewer than `quorum` are fresh
+/// (`primary` = 1 when the primary feed already counts) or one strays from `reference`
+/// (USD per unit, USD_SCALE) by more than `max_div_bps`. No guard: nothing to check, as in v1.4.
+fn guard_check(env: &Env, key: &Symbol, reference: i128, primary: u32) -> Result<(), Error> {
+    let Some(g) = env.storage().persistent().get::<Key, Guard>(&Key::Guard(key.clone())) else {
+        return Ok(());
+    };
+    let ps = oracle::fresh(env, &g);
+    if primary + ps.len() < g.quorum {
+        return Err(Error::OracleQuorum);
+    }
+    for p in ps.iter() {
+        if (p - reference).abs().saturating_mul(10_000) > reference * g.max_div_bps as i128 {
+            // only the USDC peg has no primary feed
+            return Err(if primary == 0 { Error::Depegged } else { Error::OracleDiverged });
+        }
+    }
+    Ok(())
+}
+
+/// Time-weighted sums of the primary feed for `currency`: (weights, price x weight, decimals),
+/// or None when the feed is missing, stale or failing.
+fn twap(env: &Env, c: &Config, currency: &Symbol) -> Option<(i128, i128, u32)> {
     let o = ReflectorClient::new(env, &c.oracle);
     let now = env.ledger().timestamp();
     let asset = Asset::Other(currency.clone());
@@ -690,7 +742,7 @@ fn fair_price_opt(env: &Env, c: &Config, currency: &Symbol) -> Option<i128> {
         return None;
     }
     let d = o.try_decimals().ok().and_then(|r| r.ok())?;
-    Some(10i128.pow(d) * PRICE_SCALE * sum_w / sum_pw)
+    Some((sum_w, sum_pw, d))
 }
 
 fn commitment(env: &Env, arbiter: &Address, intent_id: u64, to_buyer: bool, salt: &BytesN<32>) -> BytesN<32> {
@@ -953,6 +1005,7 @@ fn party(env: &Env, by: &Address, i: &Intent, o: &Offer) {
 /// seller releasing to a sock-puppet buyer cannot farm limits.
 fn settle(env: &Env, intent_id: u64, i: &Intent, payment_id: Bytes, proven: bool) {
     let hook: Option<Address> = env.storage().persistent().get(&Key::Hook(intent_id));
+    let to: Option<String> = env.storage().persistent().get(&Key::Payout(intent_id));
     let mut o: Offer = load(env, &Key::Offer(i.offer_id));
     o.locked -= i.amount;
     o.sold += i.amount;
@@ -1016,7 +1069,7 @@ fn settle(env: &Env, intent_id: u64, i: &Intent, payment_id: Bytes, proven: bool
             save(env, &Key::Onward(intent_id), &id);
             OfferCreated { offer_id: id, seller: i.recipient.clone(), currency: w.currency.clone(), price_e7, amount: net }.publish(env);
         }
-        None => pay_out(env, intent_id, &i.recipient, net, hook),
+        None => pay_out(env, intent_id, &i.recipient, net, hook, to),
     }
     IntentFulfilled { intent_id, recipient: i.recipient.clone(), amount: net, payment_id }.publish(env);
 }
@@ -1024,8 +1077,9 @@ fn settle(env: &Env, intent_id: u64, i: &Intent, payment_id: Bytes, proven: bool
 /// Pays the buyer, through their hook if they named one: the hook may pull up to `net` with
 /// `transfer_from` inside `on_settle(intent_id, recipient, amount)`. Whatever it does not pull,
 /// and everything if it fails (its changes roll back), goes to the recipient directly, so a
-/// broken hook can never hold up a settlement or keep the buyer's USDC.
-fn pay_out(env: &Env, intent_id: u64, recipient: &Address, net: i128, hook: Option<Address>) {
+/// broken hook can never hold up a settlement or keep the buyer's USDC. The rest goes to the
+/// muxed destination the buyer named (`set_payout`), if any.
+fn pay_out(env: &Env, intent_id: u64, recipient: &Address, net: i128, hook: Option<Address>, to: Option<String>) {
     let t = token::Client::new(env, &cfg(env).usdc);
     let me = env.current_contract_address();
     let mut left = net;
@@ -1039,7 +1093,12 @@ fn pay_out(env: &Env, intent_id: u64, recipient: &Address, net: i128, hook: Opti
         HookCalled { intent_id, hook: h, ok, pulled: net - left }.publish(env);
     }
     if left > 0 {
-        t.transfer(&me, recipient, &left);
+        // a destination that cannot take the USDC (no trustline) falls back to the recipient,
+        // so it can never hold up a settlement either
+        let sent = to.is_some_and(|s| matches!(t.try_transfer(&me, &MuxedAddress::from_string(&s), &left), Ok(Ok(()))));
+        if !sent {
+            t.transfer(&me, recipient, &left);
+        }
     }
 }
 
@@ -1074,6 +1133,7 @@ fn close(env: &Env, intent_id: u64, i: &Intent) {
     env.storage().persistent().remove(&Key::Claimed(intent_id));
     env.storage().persistent().remove(&Key::Split(intent_id));
     env.storage().persistent().remove(&Key::Hook(intent_id));
+    env.storage().persistent().remove(&Key::Payout(intent_id));
     env.storage().persistent().remove(&Key::Open(i.caller.clone(), i.recipient.clone()));
     // the case is over however it ended: its jurors are free to leave the pool again
     let mut panel: Vec<Address> = env.storage().persistent().get(&Key::Panel(intent_id)).unwrap_or(Vec::new(env));
@@ -1301,6 +1361,24 @@ impl Ramp {
         }
         c.juror_stake = juror_stake;
         env.storage().instance().set(&Key::Config, &c);
+    }
+
+    /// Extra price sources checked before any price is used: for a fiat currency, against its
+    /// primary Reflector feed; for `USDC`, against 1.00 USD (the peg every price assumes). None
+    /// removes them, and with none set prices work exactly as in v1.4.
+    pub fn set_guard(env: Env, key: Symbol, guard: Option<Guard>) {
+        cfg(&env).admin.require_auth();
+        let k = Key::Guard(key);
+        let Some(g) = guard else {
+            return env.storage().persistent().remove(&k);
+        };
+        let n = g.sources.len();
+        // ponytail: quorum may still exceed what a USDC guard can reach (it has no primary
+        // feed); that only pauses new orders until the admin fixes it
+        if n == 0 || n > MAX_SOURCES || g.quorum == 0 || g.quorum > n + 1 || g.max_div_bps == 0 || g.max_div_bps > 10_000 {
+            panic_with_error!(&env, Error::BadAmount);
+        }
+        save(&env, &k, &g);
     }
 
     pub fn set_band(env: Env, band_bps: u32, intent_ttl: u64) {
@@ -1624,6 +1702,25 @@ impl Ramp {
             panic_with_error!(&env, Error::BadAmount);
         }
         save(&env, &Key::Hook(intent_id), &hook);
+    }
+
+    /// The buyer has this order's USDC paid to `to` instead of their wallet: an M... muxed account
+    /// or a W... muxed contract (CAP-67, CAP-84), such as an exchange deposit address and its tag.
+    /// The SAC carries the id in its `transfer` event (`to_muxed_id`). What a hook does not pull
+    /// goes there too. Not for remittances, whose USDC becomes a cash-out offer.
+    pub fn set_payout(env: Env, intent_id: u64, to: MuxedAddress) {
+        let i: Intent = load(&env, &Key::Intent(intent_id));
+        i.recipient.require_auth();
+        if !i.onward.is_empty() {
+            panic_with_error!(&env, Error::BadAmount);
+        }
+        // kept as its strkey: plain data in storage, any client can read it, rebuilt to pay
+        save(&env, &Key::Payout(intent_id), &to.to_strkey());
+    }
+
+    /// Where an open intent's USDC will go, as a strkey, if the buyer named a destination.
+    pub fn payout(env: Env, intent_id: u64) -> Option<String> {
+        env.storage().persistent().get(&Key::Payout(intent_id))
     }
 
     /// The deposit an open intent's buyer locked, if its offer asks for one.
@@ -2088,6 +2185,17 @@ impl Ramp {
     /// Reflector reference price, `currency` per 1 USDC times 10^7.
     pub fn fair_price(env: Env, currency: Symbol) -> i128 {
         fair_price_e7(&env, &cfg(&env), &currency)
+    }
+    /// The extra price sources set for a currency, or for `USDC`.
+    pub fn guard(env: Env, key: Symbol) -> Option<Guard> {
+        env.storage().persistent().get(&Key::Guard(key))
+    }
+    /// How many sources back `currency`'s price right now: its primary Reflector feed (USD:
+    /// the 1.00 peg) if fresh, plus each fresh extra source. For `USDC`, the peg guard's sources.
+    pub fn price_sources(env: Env, currency: Symbol) -> u32 {
+        let primary = currency == symbol_short!("USD") || twap(&env, &cfg(&env), &currency).is_some();
+        let extra = Self::guard(env.clone(), currency).map_or(0, |g| oracle::fresh(&env, &g).len());
+        primary as u32 + extra
     }
     /// Fiat (minor units) a buyer would pay for `amount` USDC from this offer.
     pub fn quote(env: Env, offer_id: u64, amount: i128) -> i128 {

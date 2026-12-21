@@ -8,6 +8,22 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test
+  fuzz:
+    # libFuzzer drives the escrow's random-action harness (contracts/ramp/src/harness.rs) for a few
+    # minutes; `cargo test` already plays it from fixed seeds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: contracts/ramp/fuzz }
+      - run: cargo install cargo-fuzz --locked
+      # safe Rust only, so no sanitizer: more runs in the same time
+      - run: cargo fuzz run ramp --sanitizer none -- -max_total_time=240
+        working-directory: contracts/ramp
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: fuzz-artifacts, path: contracts/ramp/fuzz/artifacts }
   web:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: web } }

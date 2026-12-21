@@ -1,0 +1,23 @@
+[package]
+name = "titian-ramp-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+titian-ramp = { path = "..", features = ["testutils"] }
+
+# its own workspace, outside the contracts' (cargo-fuzz convention)
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "ramp"
+path = "fuzz_targets/ramp.rs"
+test = false
+doc = false
+bench = false

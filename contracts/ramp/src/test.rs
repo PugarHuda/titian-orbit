@@ -2,10 +2,10 @@ extern crate std;
 use std::format;
 use std::string::String;
 
+use crate::harness::*;
 use crate::oracle::{Asset, PriceData};
 use crate::*;
 use k256::ecdsa::SigningKey;
-use sha3::{Digest, Keccak256};
 use soroban_sdk::testutils::{Address as _, Ledger};
 use soroban_sdk::{contract, contractimpl, symbol_short, token::StellarAssetClient, vec};
 
@@ -53,62 +53,6 @@ impl MockOracle {
     pub fn decimals(_env: Env) -> u32 {
         14
     }
-}
-
-fn keccak(b: &[u8]) -> [u8; 32] {
-    Keccak256::digest(b).into()
-}
-
-fn eth_addr(sk: &SigningKey) -> [u8; 20] {
-    let pk = sk.verifying_key().to_encoded_point(false);
-    let h = keccak(&pk.as_bytes()[1..]);
-    let mut a = [0u8; 20];
-    a.copy_from_slice(&h[12..]);
-    a
-}
-
-const PROVIDER: &str = "http";
-const PARAMS: &str = r#"{"method":"GET","url":"https://wise.com/gateway/v3/profiles/1/transfers/99"}"#;
-const PHASH: &str = "0xabc123";
-const OWNER: &str = "0xAbCdEf0000000000000000000000000000000001";
-
-fn context(intent: u64, amount: &str, recipient: &str, currency: &str, pid: &str, ts: u64) -> String {
-    // canonical JSON: sorted keys, no whitespace
-    format!(
-        r#"{{"contextAddress":"0x0","contextMessage":"{intent}","extractedParameters":{{"paymentId":"{pid}","targetAmount":"{amount}","targetCurrency":"{currency}","targetRecipientId":"{recipient}","timestamp":"{ts}"}},"providerHash":"{PHASH}"}}"#
-    )
-}
-
-/// Signs exactly like a Reclaim attestor (ethers `signMessage` over createSignDataForClaim).
-fn sign(env: &Env, sk: &SigningKey, ctx: &str, ts: u32) -> Proof {
-    sign_by(env, &[sk], ctx, ts)
-}
-
-fn sign_by(env: &Env, sks: &[&SigningKey], ctx: &str, ts: u32) -> Proof {
-    let id = keccak(format!("{PROVIDER}\n{PARAMS}\n{ctx}").as_bytes());
-    let msg = format!("0x{}\n{}\n{}\n{}", hex(&id), OWNER.to_lowercase(), ts, 1);
-    let digest = keccak(format!("\x19Ethereum Signed Message:\n{}{}", msg.len(), msg).as_bytes());
-    let mut signatures = Vec::new(env);
-    for sk in sks {
-        let (sig, rec) = sk.sign_prehash_recoverable(&digest).unwrap();
-        let mut s = [0u8; 65];
-        s[..64].copy_from_slice(&sig.to_bytes());
-        s[64] = 27 + rec.to_byte();
-        signatures.push_back(BytesN::from_array(env, &s));
-    }
-    Proof {
-        provider: Bytes::from_slice(env, PROVIDER.as_bytes()),
-        parameters: Bytes::from_slice(env, PARAMS.as_bytes()),
-        context: Bytes::from_slice(env, ctx.as_bytes()),
-        owner: Bytes::from_slice(env, OWNER.as_bytes()),
-        timestamp_s: ts,
-        epoch: 1,
-        signatures,
-    }
-}
-
-fn hex(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 struct T {
@@ -164,28 +108,6 @@ fn setup() -> T {
     ramp.set_provider(&symbol_short!("wise"), &spec(&env, &[&sk], 1));
     let usdc = token::Client::new(&env, &sac.address());
     T { env, ramp, usdc, admin, seller, buyer, sk }
-}
-
-fn spec(env: &Env, attestors: &[&SigningKey], threshold: u32) -> ProviderSpec {
-    let mut a = Vec::new(env);
-    for sk in attestors {
-        a.push_back(BytesN::from_array(env, &eth_addr(sk)));
-    }
-    ProviderSpec {
-        provider_hash: Bytes::from_slice(env, PHASH.as_bytes()),
-        attestors: a,
-        amount_key: Bytes::from_slice(env, b"targetAmount"),
-        recipient_key: Bytes::from_slice(env, b"targetRecipientId"),
-        payment_id_key: Bytes::from_slice(env, b"paymentId"),
-        currency_key: Bytes::from_slice(env, b"targetCurrency"),
-        time_key: Bytes::from_slice(env, b"timestamp"),
-        fiat_decimals: 2,
-        threshold,
-    }
-}
-
-fn payee_hash(env: &Env, payee: &str) -> BytesN<32> {
-    BytesN::from_array(env, &keccak(payee.as_bytes()))
 }
 
 /// 25 bps protocol fee on `amount`.
@@ -1500,4 +1422,166 @@ fn a_buyer_can_route_the_usdc_into_a_contract_and_a_broken_hook_still_pays_them(
     let ctx = context(j, "9.30", "seller-wise-42", "EUR", "778", now * 1000);
     t.ramp.fulfill(&j, &sign(&t.env, &t.sk, &ctx, now as u32));
     assert_eq!(t.usdc.balance(&t.buyer), net(10 * USDC_UNIT), "a failing hook falls back to paying the buyer");
+}
+
+// ---- v1.5: multi-source price guard ----
+
+fn feed(env: &Env, id: &str) -> soroban_sdk::String {
+    soroban_sdk::String::from_str(env, id)
+}
+
+/// A RedStone-shaped and a Reflector-CEX-shaped source, fresh and on their references:
+/// USDC 1.00 on both, EURC 1.08 (what the primary feed averages for EUR).
+fn extra_sources(t: &T) -> (MockRedStoneClient<'static>, MockReflectorClient<'static>) {
+    let rs = MockRedStoneClient::new(&t.env, &t.env.register(MockRedStone, ()));
+    let cex = MockReflectorClient::new(&t.env, &t.env.register(MockReflector, ()));
+    let now = t.env.ledger().timestamp();
+    rs.set(&feed(&t.env, "USDC"), &100_000_000, &now);
+    cex.set(&symbol_short!("USDC"), &100_000_000_000_000, &now);
+    cex.set(&symbol_short!("EURC"), &108_000_000_000_000, &now);
+    (rs, cex)
+}
+
+fn peg_guard(t: &T, rs: &Address, cex: &Address, quorum: u32) -> Guard {
+    let sources = vec![&t.env, Source::RedStone(rs.clone(), feed(&t.env, "USDC")), Source::Reflector(cex.clone(), symbol_short!("USDC"))];
+    Guard { sources, quorum, max_age: 86_400, max_div_bps: 100 }
+}
+
+fn reserve(t: &T, o: u64) -> u32 {
+    match t.ramp.try_signal_intent(&t.buyer, &t.buyer, &o, &USDC_UNIT, &None, &None) {
+        Ok(Ok(i)) => {
+            t.ramp.cancel_intent(&i);
+            0
+        }
+        r => code(r),
+    }
+}
+
+#[test]
+fn usdc_peg_guard_refuses_a_depeg_a_stale_source_and_a_missing_quorum() {
+    let t = setup();
+    let o = offer(&t);
+    let usdc = symbol_short!("USDC");
+    // no guard: v1.4 behaviour, one source behind each currency
+    assert_eq!((t.ramp.price_sources(&symbol_short!("EUR")), t.ramp.price_sources(&usdc), t.ramp.price_sources(&symbol_short!("USD"))), (1, 0, 1));
+    let (rs, cex) = extra_sources(&t);
+    t.ramp.set_guard(&usdc, &Some(peg_guard(&t, &rs.address, &cex.address, 2)));
+    // fresh and agreeing: orders go through, two sources back the peg
+    assert_eq!((reserve(&t, o), t.ramp.price_sources(&usdc)), (0, 2));
+    assert_eq!(t.ramp.fair_price(&symbol_short!("EUR")), 9_259_259);
+
+    // Reflector CEX says USDC is at 0.985: 150 bps off, beyond the 100 bps bound
+    let now = t.env.ledger().timestamp();
+    cex.set(&usdc, &98_500_000_000_000, &now);
+    assert_eq!(reserve(&t, o), Error::Depegged as u32);
+    assert_eq!(code(t.ramp.try_fair_price(&symbol_short!("USD"))), Error::Depegged as u32);
+    let sealed = Bytes::from_slice(&t.env, b"s");
+    let r = t.ramp.try_create_offer(&t.seller, &USDC_UNIT, &symbol_short!("EUR"), &PRICE, &symbol_short!("wise"), &payee_hash(&t.env, "p"), &sealed, &open_terms());
+    assert_eq!(code(r), Error::Depegged as u32);
+    // 0.995 is inside the bound
+    cex.set(&usdc, &99_500_000_000_000, &now);
+    assert_eq!(reserve(&t, o), 0);
+
+    // RedStone stops updating: a day later it is stale, one fresh source is short of the quorum
+    let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &(10 * USDC_UNIT), &None, &None);
+    rs.set(&feed(&t.env, "USDC"), &100_000_000, &(now - 86_401));
+    assert_eq!((reserve(&t, o), t.ramp.price_sources(&usdc)), (Error::OracleQuorum as u32, 1));
+    // a buyer who already paid is not held hostage: the price was fixed at reservation
+    t.ramp.fulfill(&i, &sign(&t.env, &t.sk, &context(i, "9.30", "seller-wise-42", "EUR", "peg-1", now * 1000), now as u32));
+    assert_eq!(t.usdc.balance(&t.buyer), net(10 * USDC_UNIT));
+
+    // missing: RedStone has no such feed. Quorum 1 accepts the one source left
+    rs.unset(&feed(&t.env, "USDC"));
+    assert_eq!(reserve(&t, o), Error::OracleQuorum as u32);
+    t.ramp.set_guard(&usdc, &Some(peg_guard(&t, &rs.address, &cex.address, 1)));
+    assert_eq!((reserve(&t, o), t.ramp.price_sources(&usdc)), (0, 1));
+    // and with the guard removed, nothing is checked
+    cex.unset(&usdc);
+    assert_eq!(reserve(&t, o), Error::OracleQuorum as u32);
+    t.ramp.set_guard(&usdc, &None);
+    assert_eq!((reserve(&t, o), t.ramp.guard(&usdc)), (0, None));
+}
+
+#[test]
+fn eur_is_cross_checked_against_a_second_pipeline() {
+    let t = setup();
+    let o = offer(&t);
+    let eur = symbol_short!("EUR");
+    let (_, cex) = extra_sources(&t);
+    let g = |quorum| Guard { sources: vec![&t.env, Source::Reflector(cex.address.clone(), symbol_short!("EURC"))], quorum, max_age: 86_400, max_div_bps: 200 };
+    t.ramp.set_guard(&eur, &Some(g(2)));
+    // Reflector FX 1.08 and Reflector CEX EURC 1.08 agree: two sources back EUR
+    assert_eq!((reserve(&t, o), t.ramp.price_sources(&eur)), (0, 2));
+    // EURC at 1.11 is 278 bps away from the FX feed
+    let now = t.env.ledger().timestamp();
+    cex.set(&symbol_short!("EURC"), &111_000_000_000_000, &now);
+    assert_eq!(reserve(&t, o), Error::OracleDiverged as u32);
+    assert_eq!(code(t.ramp.try_fair_price(&eur)), Error::OracleDiverged as u32);
+    // other corridors keep their single source
+    assert_eq!((t.ramp.fair_price(&symbol_short!("GBP")), t.ramp.price_sources(&symbol_short!("GBP"))), (8_000_000, 1));
+    // stale second source: refused at quorum 2, ignored at quorum 1
+    cex.set(&symbol_short!("EURC"), &111_000_000_000_000, &(now - 86_401));
+    assert_eq!(reserve(&t, o), Error::OracleQuorum as u32);
+    t.ramp.set_guard(&eur, &Some(g(1)));
+    assert_eq!((reserve(&t, o), t.ramp.price_sources(&eur)), (0, 1));
+
+    // a guard that can never be met, or checks nothing, is refused
+    for bad in [g(0), g(3), Guard { sources: Vec::new(&t.env), ..g(1) }, Guard { max_div_bps: 0, ..g(1) }] {
+        assert_eq!(code(t.ramp.try_set_guard(&eur, &Some(bad))), Error::BadAmount as u32);
+    }
+}
+
+// ---- v1.5: muxed payout (CAP-67 / CAP-84) ----
+
+#[test]
+fn a_buyer_can_have_the_usdc_paid_to_a_muxed_address() {
+    use soroban_sdk::testutils::{Events as _, MuxedAddress as _};
+    let t = setup();
+    let o = offer(&t);
+    // an exchange's deposit contract and the buyer's deposit tag there: a W... address
+    let exchange = Address::generate(&t.env);
+    let to = MuxedAddress::new(exchange.clone(), 777_123);
+    let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &(10 * USDC_UNIT), &None, &None);
+    t.ramp.set_payout(&i, &to);
+    assert_eq!(t.env.auths()[0].0, t.buyer, "the recipient signs for it");
+    assert_eq!(t.ramp.payout(&i), Some(to.to_strkey()));
+    let now = t.env.ledger().timestamp();
+    t.ramp.fulfill(&i, &sign(&t.env, &t.sk, &context(i, "9.30", "seller-wise-42", "EUR", "mux-1", now * 1000), now as u32));
+    // the SAC's transfer event carries the tag, so the exchange can credit the buyer
+    let ev = t.env.events().all().filter_by_contract(&t.usdc.address);
+    assert!(ev.events().iter().any(|e| format!("{:?}", e.body).contains("to_muxed_id") && format!("{:?}", e.body).contains("U64(777123)")));
+    assert_eq!((t.usdc.balance(&exchange), t.usdc.balance(&t.buyer)), (net(10 * USDC_UNIT), 0));
+    assert_eq!(t.ramp.payout(&i), None, "cleared with the intent");
+
+    // an M... account that cannot hold USDC (no trustline): the recipient is paid instead
+    let j = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &(10 * USDC_UNIT), &None, &None);
+    t.ramp.set_payout(&j, MuxedAddress::generate(&t.env));
+    t.ramp.fulfill(&j, &sign(&t.env, &t.sk, &context(j, "9.30", "seller-wise-42", "EUR", "mux-2", now * 1000), now as u32));
+    assert_eq!(t.usdc.balance(&t.buyer), net(10 * USDC_UNIT));
+
+    // not for a remittance, whose USDC becomes a cash-out offer
+    let onward = Onward { currency: symbol_short!("GBP"), provider: symbol_short!("wise"), payee_hash: payee_hash(&t.env, "g"), payee_box: Bytes::from_slice(&t.env, b"s") };
+    let k = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &USDC_UNIT, &None, &Some(onward));
+    assert_eq!(code(t.ramp.try_set_payout(&k, &to)), Error::BadAmount as u32);
+}
+
+// ---- v1.5: the fuzz harness, on stable Rust ----
+
+/// Plays the cargo-fuzz harness (src/harness.rs) from seeded pseudo-random bytes, so `cargo test`
+/// checks its invariants on every platform; libFuzzer explores further in CI (fuzz/).
+#[test]
+fn fuzz_harness_holds_its_invariants_on_seeded_runs() {
+    let (mut intents, mut settled, mut refused, mut muxed) = (0, 0, 0, 0);
+    for seed in 0..12u64 {
+        let mut r = Lcg(seed);
+        let bytes: std::vec::Vec<u8> = (0..2_000).map(|_| r.next() as u8).collect();
+        let w = harness::run(&bytes);
+        intents += w.ramp.intent_count();
+        settled += w.ramp.totals().settled;
+        refused += w.oracle_refusals;
+        muxed += w.muxed_payouts;
+    }
+    std::println!("harness: {intents} intents, {settled} settled, {refused} refused by the oracle guard, {muxed} paid to a muxed address");
+    // the runs must reach the paths, not only fail calls
+    assert!(intents > 30 && settled > 20 && refused > 0 && muxed > 0);
 }
