@@ -136,13 +136,14 @@ export function PayoutRoute({ intentId, token, account, testSecret, onRouted }: 
   }
   return (
     <details className="card">
-      <summary>Send the USDC to an exchange deposit instead (M… address)</summary>
+      <summary>Send the USDC to an exchange deposit instead (M… or W… address)</summary>
       <p className="sub">
         Exchanges give each customer a muxed address: their account plus your memo id in one M… string. The escrow pays
-        it directly, so the deposit is credited to you without a separate memo.
+        it directly, so the deposit is credited to you without a separate memo. A W… address does the same for a
+        contract (CAP-84): the id rides on the USDC transfer event.
       </p>
-      <input placeholder="M… muxed deposit address" value={to} onChange={(e) => setTo(e.target.value.trim())} disabled={busy} />
-      <button className="btn light wide" disabled={busy || !/^M[A-Z2-7]{68}$/.test(to)} onClick={route}>
+      <input placeholder="M… or W… muxed deposit address" value={to} onChange={(e) => setTo(e.target.value.trim())} disabled={busy} />
+      <button className="btn light wide" disabled={busy || !/^[MW][A-Z2-7]{68}$/.test(to)} onClick={route}>
         {busy ? "Signing and sending…" : "Pay this order there"}
       </button>
       {err && <p className="err">{err}</p>}
