@@ -121,6 +121,13 @@ export function BuyFlow({
   const [cctp, setCctp] = useState<number | null>(null); // CCTP destination chain chosen for this order
   const [muxTo, setMuxTo] = useState(""); // an exchange deposit (M…) this order pays instead
 
+  // inside the embeddable widget (/embed in a host page's iframe): tell the host the order settled.
+  // Everything sent is public on-chain data, so any origin may hear it.
+  useEffect(() => {
+    if (step !== 4 || !intent || window.parent === window) return;
+    window.parent.postMessage({ type: "titian:settled", intentId: intent.intentId, amount: intent.amount, account, hash: result?.hash ?? null }, "*");
+  }, [step, intent, account, result]);
+
   const atStart = step === 0; // reload when back on the first step: offers change after each order
   useEffect(() => {
     fetch("/api/offers").then((r) => r.json()).then((j) => {
