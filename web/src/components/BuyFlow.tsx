@@ -309,7 +309,7 @@ export function BuyFlow({
           </div>
           <Amount value={shownUsdc} unit="USDC" />
           <div className="delta">
-            {step === 4 ? (intent?.onward ? `Now a ${intent.onward} cash-out offer` : t("Released to your wallet")) : offer ? `${offer.price.toFixed(4)} ${offer.currency} per USDC, ${delta >= 0 ? "+" : ""}${delta.toFixed(1)}% vs oracle` : t("Loading sellers…")}
+            {step === 4 ? (intent?.onward ? `Now a ${intent.onward} cash-out offer` : cctp != null ? `On its way to ${cctp === 26 ? "Arc" : "Base"} through Circle CCTP` : t("Released to your wallet")) : offer ? `${offer.price.toFixed(4)} ${offer.currency} per USDC, ${delta >= 0 ? "+" : ""}${delta.toFixed(1)}% vs oracle` : t("Loading sellers…")}
           </div>
         </div>
         <Steps step={step === 3 ? 2 : step} />
@@ -568,7 +568,7 @@ export function BuyFlow({
                   pays your recipient. <a href={`/r/${intent.intentId}`}>{t("Track it")}</a>, and share that link with your recipient. Checked on-chain:
                 </p>
               ) : (
-                <p className="sub">The escrow released your USDC{usdc(intent.fee) > 0 ? ` (fee ${usdc(intent.fee)} USDC)` : ""}. Checked on-chain:</p>
+                <p className="sub">{cctp != null ? "The escrow burned your USDC through Circle CCTP for the chain you chose" : "The escrow released your USDC"}{usdc(intent.fee) > 0 ? ` (fee ${usdc(intent.fee)} USDC)` : ""}. Checked on-chain:</p>
               )}
               <ul className="checks">
                 <li>the transfer record is signed by an attestor this offer trusts</li>
