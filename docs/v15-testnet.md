@@ -14,6 +14,8 @@ WASM sha256 `17b0e266090defb8…` (85131 bytes). What changed: [v15.md](v15.md).
 - `fair_price(EUR)` = 9342301 (EUR per USDC × 10^7), with both guards passing
 - Seller lists 25 USDC for EUR at the guarded oracle rate (offer 0): [`e3033ad6…`](https://stellar.expert/explorer/testnet/tx/e3033ad6d8feed00d87c58d5ff76c49f1f9b16191624807e2e91d50ff2ae8050)
 
+- Later (2026-12-21) the admin lowered the USDC guard's quorum to 1, so one stalled feed (RedStone's testnet feed updates every few hours) no longer pauses every order; each fresh source must still sit within 1% of 1.00: [`96186dd8…`](https://stellar.expert/explorer/testnet/tx/96186dd80acc00ca447043a378e431e986be1b43f49038ed4e89b5a407ef6880)
+
 ## A divergent price is refused
 
 - Admin tightens the EUR cross-check to 1 bps, below what the two pipelines differ by today: [`0c201c75…`](https://stellar.expert/explorer/testnet/tx/0c201c750cc803cf45fbdb50aebf77e34b06b690e81b878f5503bd40db146029)

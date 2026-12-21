@@ -18,7 +18,7 @@ TTL=3600
 # RedStone's testnet USDC feed is written about every 12 hours, so a source may be a day old.
 # PEG_QUORUM=1 keeps orders open if one of the two USDC feeds pauses.
 MAX_AGE=86400
-PEG_QUORUM=${PEG_QUORUM:-2}
+PEG_QUORUM=${PEG_QUORUM:-1}
 PEG_BPS=100
 EUR_BPS=200
 EXPERT=https://stellar.expert/explorer/testnet
