@@ -2,7 +2,7 @@
 // SEP-1 -> SEP-10 -> SEP-31 info -> SEP-12 receiver -> SEP-31 transaction -> USDC payment with
 // the memo -> poll until the payout is listed -> a BRL buyer pays the receiver and proves it
 // -> poll until completed. Public HTTP only, no keys of Titian's.
-// usage: node scripts/sep31-sender.ts https://titian-six.vercel.app
+// usage: node scripts/sep31-sender.ts https://titian-orbit.vercel.app
 import { Asset, BASE_FEE, Horizon, Keypair, Memo, Networks, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 
 const base = process.argv[2] ?? "http://localhost:3100";

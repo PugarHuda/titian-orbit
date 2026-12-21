@@ -2,7 +2,7 @@
 # journeys end to end on testnet. No secrets: every run makes fresh accounts.
 name: live
 on:
-  # offset from the Build Your Bridge repo's checks (:17 every 6 h), which share the anchor key
+  # offset from another deployment's checks (:17 every 6 h) that share the anchor key
   schedule: [{ cron: "47 3-23/6 * * *" }]
   workflow_dispatch:
 jobs:

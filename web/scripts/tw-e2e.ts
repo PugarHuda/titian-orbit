@@ -1,10 +1,10 @@
 // Live check of the Trustless Work path: sign in as a buyer, open a demo escrow, prove, release.
-//   node scripts/tw-e2e.ts [https://titian-six.vercel.app] [frozen]
+//   node scripts/tw-e2e.ts [https://titian-orbit.vercel.app] [frozen]
 import fs from "node:fs";
 import { Keypair, TransactionBuilder } from "@stellar/stellar-sdk";
 for (const l of fs.readFileSync(new URL("../../.secrets.env", import.meta.url), "utf8").trim().split("\n")) { const [k, v] = l.split(/=(.*)/s); process.env[k] ??= v; }
 const { PASSPHRASE } = await import("../src/lib/config.ts");
-const base = process.argv[2]?.startsWith("http") ? process.argv[2] : "https://titian-six.vercel.app";
+const base = process.argv[2]?.startsWith("http") ? process.argv[2] : "https://titian-orbit.vercel.app";
 const buyer = Keypair.fromSecret(process.env.ARB2_SECRET!);
 const ch = await (await fetch(`${base}/auth?account=${buyer.publicKey()}`)).json();
 const tx = TransactionBuilder.fromXDR(ch.transaction, PASSPHRASE); tx.sign(buyer);

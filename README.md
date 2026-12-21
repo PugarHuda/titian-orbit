@@ -61,20 +61,12 @@ circuit verified on Soroban; the passkey wallet derives a Stellar key with WebAu
   [docs/v15.md](docs/v15.md); played on testnet: [docs/v15-testnet.md](docs/v15-testnet.md).
 - Named in the Stellar Registry: contract `unverified/titian-ramp` → `CAYBCZ5M…`, WASM `titian-ramp@1.5.0` → `17b0e266…`
   (https://testnet.rgstry.xyz/contracts/unverified/titian-ramp). Check it: `stellar registry fetch-contract-id unverified/titian-ramp --network testnet`.
-- The Build Your Bridge build's contract, v1.4 [`CAZOT6X7…`](https://stellar.expert/explorer/testnet/contract/CAZOT6X7PXNCGSGPYICAKTTIPWVBGZ6HJYROKKFMZXY2JQFUJRGM6JF4)
-  (tag [`v1.4.0`](https://github.com/PugarHuda/titian/releases/tag/v1.4.0), attested), still serves titian-six.vercel.app.
-- Videos (recorded on the Build Your Bridge build, same product): 3:55 https://youtu.be/i2C5Jz8aRuI ·
+- The previous release's contract, v1.4 [`CAZOT6X7…`](https://stellar.expert/explorer/testnet/contract/CAZOT6X7PXNCGSGPYICAKTTIPWVBGZ6HJYROKKFMZXY2JQFUJRGM6JF4)
+  (tag [`v1.4.0`](https://github.com/PugarHuda/titian/releases/tag/v1.4.0), attested).
+- Videos (recorded on v1.4, same product): 3:55 https://youtu.be/i2C5Jz8aRuI ·
   judge mode in 86 s https://youtu.be/nLsOD7AY-Z4
 
-## Where this comes from, and what is new
-
-Titian was first built for **Build Your Bridge** (Stellar Passport, submitted 2026-12-21). That version is frozen at
-tag [`byb-submission`](https://github.com/PugarHuda/titian-orbit/tree/byb-submission), and also lives in
-[PugarHuda/titian](https://github.com/PugarHuda/titian) at https://titian-six.vercel.app while it is judged.
-Everything after that tag is work for **Stellar Hacks: Full Orbit**:
-[compare `byb-submission...main`](https://github.com/PugarHuda/titian-orbit/compare/byb-submission...main).
-
-**Built during Full Orbit**
+## What is new in v1.5
 
 | What | Where |
 |---|---|
@@ -749,4 +741,4 @@ Journey scripts in `web/scripts/` (all public HTTP, no Titian keys): `sep24-wall
 `sep24-classic-withdraw.ts`, `sep6-wallet.ts`, `cashout-wallet.ts` (Fystack + Gaian, then SEP-6 to a QR paid in XLM),
 `vault-wallet.ts` (a seller's MPC vault).
 
-Built for the Build Your Bridge hackathon (December 2026).
+Stellar testnet, December 2026.

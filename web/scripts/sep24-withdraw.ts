@@ -1,7 +1,7 @@
 // SEP-24 withdrawal end to end against a running Titian: a wallet starts a withdrawal, the
 // interactive step turns its USDC into a cash-out offer, a local buyer pays and proves, and the
 // wallet's status goes incomplete -> pending_external -> completed.
-// usage: node --env-file=.env.local scripts/sep24-withdraw.ts https://titian-six.vercel.app
+// usage: node --env-file=.env.local scripts/sep24-withdraw.ts https://titian-orbit.vercel.app
 import fs from "node:fs";
 import { Keypair, Networks, TransactionBuilder } from "@stellar/stellar-sdk";
 import { keyClient } from "../src/lib/ramp.ts";

@@ -43,7 +43,7 @@ async function pingSeller(offerId: number, intentId: number) {
 const notify = (seller: string, title: string, tag: string, path: string, body: string) =>
   fetch(`https://ntfy.sh/${ntfyTopic(seller)}`, {
     method: "POST",
-    headers: { Title: title, Tags: tag, Click: `${process.env.NEXT_PUBLIC_SITE_URL ?? "https://titian-six.vercel.app"}${path}` },
+    headers: { Title: title, Tags: tag, Click: `${process.env.NEXT_PUBLIC_SITE_URL ?? "https://titian-orbit.vercel.app"}${path}` },
     body,
     signal: AbortSignal.timeout(3000),
   });
