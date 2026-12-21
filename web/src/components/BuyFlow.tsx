@@ -8,6 +8,7 @@ import { EscrowPanel } from "./EscrowPanel";
 import { Steps } from "./Bridge";
 import { useT } from "./Lang";
 import { EXPERT, HORIZON_URL, PASSPHRASE } from "@/lib/config";
+import { CctpRoute, CctpStatus } from "./CctpRoute";
 import { payQr } from "@/lib/payQr";
 import { useNow } from "@/lib/useNow";
 
@@ -115,6 +116,7 @@ export function BuyFlow({
   const [ev, setEv] = useState<Evidence | null>(null);
   const [note, setNote] = useState("");
   const [panel, setPanel] = useState({ k: 2, n: 3 });
+  const [cctp, setCctp] = useState<number | null>(null); // CCTP destination chain chosen for this order
 
   const atStart = step === 0; // reload when back on the first step: offers change after each order
   useEffect(() => {
@@ -206,7 +208,7 @@ export function BuyFlow({
 
   async function reserve() {
     if (!offer) return;
-    setBusy("reserve"); setErr("");
+    setBusy("reserve"); setErr(""); setCctp(null);
     try {
       const onward = remit ? { currency: payoutCur, payee: payoutTo } : undefined;
       const i = await post<Intent>("/api/reserve", { token: session, offerId: offer.id, amount, onward });
@@ -479,6 +481,9 @@ export function BuyFlow({
                 </dl>
                 {intent.payee && <PayQr currency={intent.currency} payee={intent.payee} amount={intent.fiatDue} order={intent.intentId} />}
               </div>
+              {step === 1 && session && !intent.onward && (
+                <CctpRoute intentId={intent.intentId} token={session} account={account} testSecret={testSecret || undefined} onRouted={setCctp} />
+              )}
               {step === 3 && (
                 <div className="evidence">
                   <p className="k">
@@ -577,6 +582,7 @@ export function BuyFlow({
                   <a href={`${EXPERT}/tx/${result.hash}`} target="_blank" rel="noreferrer" className="dot">{t("See the settlement on Stellar Expert")}</a>
                 </p>
               )}
+              {result?.hash && cctp != null && <CctpStatus hash={result.hash} domain={cctp} />}
               {!intent.onward && (
                 <p className="mt">
                   <a href="/cashout" className="btn light">{t("Spend it at a shop: pay a PIX or VietQR code")}</a>

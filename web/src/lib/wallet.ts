@@ -39,3 +39,10 @@ export async function signIn(account: string, sign: (xdr: string) => Promise<str
   if (!r.ok) throw new Error(j.error ?? "sign-in failed");
   return j.token;
 }
+
+/** Signs a Soroban authorization preimage with the connected wallet; returns the raw signature. */
+export async function signAuthWith(address: string, preimageXdr: string): Promise<Buffer> {
+  const r = await (await load()).signAuthEntry(preimageXdr, { networkPassphrase: PASSPHRASE, address });
+  if (!r.signedAuthEntry) throw new Error("this wallet did not sign the authorization");
+  return Buffer.from(r.signedAuthEntry, "base64");
+}
