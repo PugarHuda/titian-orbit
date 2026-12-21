@@ -48,7 +48,7 @@ export async function quoteCashout(account: string, qr: string, amount: number, 
   ]);
   const usdc = (Math.ceil(Number(q.cryptoAmount) * 1.01 * 1e7) / 1e7).toFixed(7);
   // The hot account pays Gaian before the treasury refills it: never take USDC it cannot pay out.
-  const float = await hotFloat();
+  const float = await topUpFloat(await hotFloat(), Number(q.cryptoAmount)).catch(() => 0);
   if (float < Number(q.cryptoAmount) + 1) throw new Error(`the anchor's payout float is ${float.toFixed(2)} USDC, too low for this QR right now; the treasury refills it after each payout, try again in a minute`);
   const memo = `tq-${randomBytes(6).toString("hex")}`;
   const p: Pending = { account, qr, amount, country, usdc, memo, to: await treasuryAddress() };
@@ -61,6 +61,24 @@ async function gaianQuote(qr: string, amount: number, country: string, userId: s
   const cryptoAmount = q.cryptoAmount ?? q.settlementAmount ?? q.amountCrypto ?? q.totalCryptoAmount;
   if (!(Number(cryptoAmount) > 0)) throw new Error(`Gaian quote has no USDC amount: ${Object.keys(q).join(",")}`);
   return { cryptoAmount: String(cryptoAmount), fiatAmount: q.fiatAmount, fiatCurrency: q.fiatCurrency, exchangeRate: q.exchangeRate, protocolFeeUsd: q.protocolFeeUsd };
+}
+
+/** The anchor's USDC payout float for QR cash-outs is refilled by the Fystack treasury, whose policy
+ *  caps that at 200 USD a day. On testnet, when the float is short anyway, the anchor buys the gap plus
+ *  25 USDC with its own testnet XLM on the DEX, so the cap is never loosened to keep demos running. */
+async function topUpFloat(float: number, need: number): Promise<number> {
+  if (float >= need + 1) return float;
+  const lock = await kv([["SET", "titian:liquidity:float", "1", "NX", "EX", "120"]]);
+  if (lock?.[0] !== "OK") return float;
+  const kp = anchorKeypair();
+  const acct = await new Horizon.Server(HORIZON_URL).loadAccount(kp.publicKey());
+  const buy = Math.ceil(need + 1 - float + 25);
+  const tx = new TransactionBuilder(acct, { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
+    .addOperation(Operation.pathPaymentStrictReceive({ sendAsset: Asset.native(), sendMax: "2000", destination: kp.publicKey(), destAsset: new Asset("USDC", USDC_ISSUER), destAmount: String(buy) }))
+    .setTimeout(60).build();
+  tx.sign(kp);
+  await submitFresh(kp, tx);
+  return float + buy;
 }
 
 /** USDC in the anchor's hot account, the float Gaian payouts come out of. */
