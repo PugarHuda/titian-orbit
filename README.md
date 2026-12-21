@@ -56,7 +56,8 @@ circuit verified on Soroban; the passkey wallet derives a Stellar key with WebAu
 - Escrow contract (v1.5, the app's): [`CAYBCZ5M6JYWWTDIACO5SXGHNKXDDO5DW727KOZJJRS6ZX5HVLSTOWNL`](https://stellar.expert/explorer/testnet/contract/CAYBCZ5M6JYWWTDIACO5SXGHNKXDDO5DW727KOZJJRS6ZX5HVLSTOWNL).
   Its WASM (sha256 `17b0e266…8d93be11`) is the one the release workflow built from tag
   [`v1.5.0`](https://github.com/PugarHuda/titian-orbit/releases/tag/v1.5.0), with `source_repo` in its metadata:
-  `stellar contract fetch --id CAYBCZ5M… --network testnet -o x.wasm && sha256sum x.wasm`. New in v1.5:
+  `stellar contract fetch --id CAYBCZ5M… --network testnet -o x.wasm && sha256sum x.wasm`. Its build provenance is signed:
+  `gh attestation verify titian-ramp_v1.5.0.wasm -R PugarHuda/titian-orbit`. New in v1.5:
   [docs/v15.md](docs/v15.md); played on testnet: [docs/v15-testnet.md](docs/v15-testnet.md).
 - Named in the Stellar Registry: contract `unverified/titian-ramp` → `CAYBCZ5M…`, WASM `titian-ramp@1.5.0` → `17b0e266…`
   (https://testnet.rgstry.xyz/contracts/unverified/titian-ramp). Check it: `stellar registry fetch-contract-id unverified/titian-ramp --network testnet`.
