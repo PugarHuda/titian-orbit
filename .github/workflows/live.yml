@@ -33,7 +33,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm, cache-dependency-path: web/package-lock.json }
       - run: npm ci
-      - name: The judge run (npm run judge): SEP-10, SEP-24, five forged proofs refused, one honest proof settled
+      - name: "The judge run (npm run judge): SEP-10, SEP-24, five forged proofs refused, one honest proof settled"
         run: npm run judge
       - name: SEP-24 deposit, from a wallet's side
         run: node scripts/sep24-wallet.ts https://titian-orbit.vercel.app
