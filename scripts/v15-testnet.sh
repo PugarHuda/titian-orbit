@@ -40,8 +40,11 @@ guard() { # sources-json quorum bps
   echo "{\"sources\":$1,\"quorum\":$2,\"max_age\":$MAX_AGE,\"max_div_bps\":$3}"
 }
 
-(cd contracts/ramp && cargo test -q 2>&1 | grep "test result" && stellar contract build --package titian-ramp >/dev/null 2>&1)
-WASM=target/wasm32v1-none/release/titian_ramp.wasm
+# WASM=titian-ramp_v1.5.0.wasm deploys the release workflow's attested build (verifiable on stellar.expert)
+if [ -z "${WASM:-}" ]; then
+  (cd contracts/ramp && cargo test -q 2>&1 | grep "test result" && stellar contract build --package titian-ramp >/dev/null 2>&1)
+  WASM=target/wasm32v1-none/release/titian_ramp.wasm
+fi
 CID=$(stellar contract deploy --wasm "$WASM" --source titian-admin $N --alias titian-ramp-v15 -- \
   --admin titian-admin --usdc "$USDC" --oracle "$REFLECTOR_FX" --band_bps 300 --intent_ttl $TTL)
 echo "deployed $CID" >&2
