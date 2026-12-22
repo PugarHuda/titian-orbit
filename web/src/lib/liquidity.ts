@@ -2,9 +2,10 @@
 // float runs out after a few dozen runs. When the open EUR float the anchor gates falls below
 // LOW, the demo seller opens a fresh 150 USDC offer (swapping testnet XLM for USDC on the DEX
 // if it has to). Testnet only: the demo seller is a key this server holds.
-import { Asset, BASE_FEE, Horizon, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Asset, BASE_FEE, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { anchorKeypair } from "./anchor";
-import { HORIZON_URL, PASSPHRASE, USDC_ISSUER } from "./config";
+import { keepFunded } from "./channels.ts";
+import { PASSPHRASE, USDC_ISSUER } from "./config";
 import { kv } from "./http";
 import { keyClient, listOffers, submitFresh } from "./ramp";
 import { sealPayee } from "./seal";
@@ -27,8 +28,7 @@ export async function topUpEur(): Promise<{ float: number; opened?: number }> {
   const lock = await kv([["SET", "titian:liquidity:eur", "1", "NX", "EX", "600"]]);
   if (lock?.[0] !== "OK") return { float }; // no Redis, or another run is already topping up
   const kp = Keypair.fromSecret(secret);
-  const h = new Horizon.Server(HORIZON_URL);
-  const acct = await h.loadAccount(kp.publicKey());
+  const acct = await keepFunded(kp.publicKey(), 5000); // the swap below and the offer's storage rent
   const held = Number(acct.balances.find((b) => "asset_code" in b && b.asset_code === "USDC" && b.asset_issuer === USDC_ISSUER)?.balance ?? 0);
   const need = Math.ceil(SIZE * 1.05 + 5); // the offer plus its seller bond
   if (held < need) {

@@ -10,6 +10,7 @@ import { Address, Contract, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { anchorKeypair } from "@/lib/anchor";
 import { prepareCalls, sendCalls } from "@/lib/authrelay";
 import { BOUNTY, CONTRACT_ID } from "@/lib/config";
+import { keepFunded } from "@/lib/channels";
 import { type OnwardArg, cancel, contractError, hasUsdcTrustline, intentView, openIntent, reserve } from "@/lib/relay";
 import { buyerDeposits, readClient } from "@/lib/ramp";
 import { sealPayee } from "@/lib/seal";
@@ -113,6 +114,7 @@ export async function POST(req: Request) {
   try {
     const { intentId, hash } = await reserve(recipient, Number(b.offerId), amount, ref, onward);
     if (bounty) await kv([["LPUSH", "titian:bounty:orders", String(intentId)]]);
+    after(() => keepFunded(anchorKeypair().publicKey(), 4000).catch((e) => console.error("anchor XLM", e)));
     // the demo seller restocks as it sells, so a busy hour does not leave the next visitor without a seller
     if (offer.provider === "demo" && offer.currency === "EUR") after(() => topUpEur().catch((e) => console.error("liquidity", e)));
     return json({ ...(await intentView(intentId)), hash });

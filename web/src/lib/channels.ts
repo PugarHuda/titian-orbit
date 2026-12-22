@@ -4,28 +4,43 @@
 //   sponsor: a visitor's new wallet, submitted from their browser
 //   relay:   contract calls anyone may make (fulfill, finalize, escrow proofs)
 import { createHash, randomInt } from "node:crypto";
-import { Asset, BASE_FEE, Horizon, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
+import { BASE_FEE, Horizon, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { anchorKeypair } from "./anchor.ts";
 import { HORIZON_URL, PASSPHRASE } from "./config.ts";
-import { keyClient, submitFresh } from "./ramp.ts";
+import { keyClient } from "./ramp.ts";
+import { submitTx } from "./submit.ts";
 
 const POOL = { sponsor: 8, relay: 6 };
 export const channelKeypair = (anchor: Keypair, use: keyof typeof POOL, n: number) =>
   Keypair.fromRawEd25519Seed(createHash("sha256").update(anchor.rawSecretKey()).update(`titian ${use} channel ${n}`).digest());
 
+const xlm = (a: Horizon.AccountResponse) => Number(a.balances.find((b) => b.asset_type === "native")?.balance ?? 0);
+
+/** Keeps an account that pays fees above `min` XLM, from Friendbot. Testnet's storage rent moves with the size of the
+ *  whole ledger: on 2026-12-22 one order went from 2 XLM to over 100 in three hours, and emptied accounts holding 20.
+ *  Friendbot funds only new accounts, so an existing one is topped up by merging a fresh one into it. */
+export async function keepFunded(address: string, min: number) {
+  const h = new Horizon.Server(HORIZON_URL);
+  const load = (a: string) => h.loadAccount(a);
+  const there = await load(address).catch((e: { response?: { status?: number } }) => { if (e.response?.status === 404) return null; throw e; });
+  if (there && xlm(there) >= min) return there;
+  const giver = Keypair.random();
+  const fund = await fetch(`https://friendbot.stellar.org?addr=${there ? giver.publicKey() : address}`, { signal: AbortSignal.timeout(30_000) });
+  if (there) {
+    if (!fund.ok) throw new Error("Friendbot did not answer: please try again");
+    const tx = new TransactionBuilder(await load(giver.publicKey()), { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
+      .addOperation(Operation.accountMerge({ destination: address })).setTimeout(60).build();
+    tx.sign(giver);
+    await submitTx(h, tx);
+  }
+  return load(address); // new: another request may have opened it a moment ago, and Friendbot refused this one
+}
+
 /** A channel account ready to use: opened on first use, topped up when it runs low. */
 export async function channel(use: keyof typeof POOL) {
-  const horizon = new Horizon.Server(HORIZON_URL), anchor = anchorKeypair();
-  const kp = channelKeypair(anchor, use, randomInt(POOL[use])), destination = kp.publicKey();
-  const load = () => horizon.loadAccount(destination);
-  const there = await load().catch((e: { response?: { status?: number } }) => { if (e.response?.status === 404) return null; throw e; });
-  if (there && Number(there.balances.find((b) => b.asset_type === "native")?.balance ?? 0) >= 5) return { kp, account: there };
-  const tx = new TransactionBuilder(await horizon.loadAccount(anchor.publicKey()), { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
-    .addOperation(there ? Operation.payment({ destination, asset: Asset.native(), amount: "20" }) : Operation.createAccount({ destination, startingBalance: "20" })).setTimeout(60).build();
-  tx.sign(anchor);
-  // another request may have opened the same channel a moment ago: then this one is refused, and it is there
-  await submitFresh(anchor, tx).catch(() => {});
-  return { kp, account: await load() };
+  const kp = channelKeypair(anchorKeypair(), use, randomInt(POOL[use]));
+  // sponsor channels pay classic fees only, a fraction of a cent of XLM
+  return { kp, account: await keepFunded(kp.publicKey(), use === "relay" ? 1000 : 5) };
 }
 
 /** A contract client for calls that need nobody's signature in particular. */

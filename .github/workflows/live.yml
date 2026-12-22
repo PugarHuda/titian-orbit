@@ -70,6 +70,8 @@ jobs:
         run: node scripts/sep6-wallet.ts https://titian-orbit.vercel.app
       - name: A transaction whose sequence number another request used is rebuilt and lands (shared anchor key)
         run: node scripts/seq-race.ts
+      - name: An account that pays fees and ran out of XLM is refilled
+        run: node scripts/keep-funded.ts
       - name: Every page renders its heading (a server error leaves a 200 with an empty body)
         run: |
           for p in / /buy /sell /cashout /withdraw /disputes /verify /receipts /stats /wallets /judge /request /bounty; do
