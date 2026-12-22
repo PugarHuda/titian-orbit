@@ -28,38 +28,11 @@ const env: Record<string, string> = Object.fromEntries(
 Object.assign(process.env, env);
 const SITE = process.env.TITIAN_URL ?? "https://titian-orbit.vercel.app";
 
-/** The recipe. Its hash (url, method, matches, redactions) is what the contract pins. */
-export const PARAMS = {
-  method: "GET",
-  url: "https://www.sandbox.paypal.com/myaccount/activities/details/inline/{{paymentId}}",
-  // not part of the hash: what a browser sends, so the bank's bot screen lets the attestor in
-  headers: {
-    Accept: "application/json",
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
-    "accept-language": "en-US,en;q=0.9",
-    "sec-ch-ua": '"Google Chrome";v="159", "Not/A)Brand";v="8", "Chromium";v="159"',
-    "sec-ch-ua-mobile": "?0",
-    "sec-fetch-mode": "cors",
-    "sec-fetch-site": "same-origin",
-  },
-  responseMatches: [
-    { type: "contains", value: '"transactionId":"{{paymentId}}"' },
-    { type: "contains", value: '"email":"{{payee}}"' },
-    { type: "contains", value: '"gross":{"value":"{{amount}}","currencyCode":"{{currency}}"}' },
-    { type: "contains", value: '"timeCreatedInISO":"{{paidAt}}"' },
-    // a completed payment the logged-in account sent, not one it received
-    { type: "contains", value: '"status":"COMPLETED"' },
-    { type: "contains", value: '"moneyFlowDirection":"DEBIT"' },
-  ],
-  responseRedactions: [
-    { jsonPath: "$.data.transactionId", regex: '"transactionId":"(?<paymentId>[A-Z0-9]+)"' },
-    { jsonPath: "$.data.p2pRedirect.repeatTxn.email", regex: '"email":"(?<payee>[^"<>\\n]+)"' },
-    { jsonPath: "$.data.amount.rawAmounts.gross", regex: '"gross":\\{"value":"(?<amount>[0-9.]+)","currencyCode":"(?<currency>[A-Z]{3})"\\}' },
-    { jsonPath: "$.data.timeCreatedInISO", regex: '"timeCreatedInISO":"(?<paidAt>[^"<>\\n]+)"' },
-    { jsonPath: "$.data.status" },
-    { jsonPath: "$.data.moneyFlowDirection" },
-  ],
-};
+/** The recipe, shared with the browser extension. Its hash (url, method, matches, redactions) is what the
+ *  contract pins; the headers are not part of it (what a browser sends, so the bank's bot screen lets the
+ *  attestor in). It matches a COMPLETED payment the logged-in account sent (DEBIT), not one it received. */
+import PARAMS from "../../extension/paypal-recipe.json" with { type: "json" };
+export { PARAMS };
 
 // Reclaim's client, from node_modules (`npm i --no-save @reclaimprotocol/agent@0.2.17`, which brings
 // attestor-core), else from RECLAIM_PKGS or the Reclaim MCP's npx cache

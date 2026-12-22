@@ -1,0 +1,7 @@
+{
+  "name": "titian-paypal-extension",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs", "test": "node --test" },
+  "devDependencies": { "@reclaimprotocol/attestor-core": "5.2.0", "@reclaimprotocol/zk-symmetric-crypto": "5.1.7", "esbuild": "^0.28.2", "ethers": "^6.17.0" }
+}

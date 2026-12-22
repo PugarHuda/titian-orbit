@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Prove a PayPal payment · Titian</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; color: #1d2120; background: #f4f5f2; }
+  h1 { font-size: 1.5rem; }
+  input { font: inherit; padding: .5rem; width: 8rem; }
+  button { font: inherit; padding: .6rem 1rem; background: #1d2120; color: #fff; border: 0; border-radius: 3px; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  #log { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .err { color: #a3260b; }
+  iframe { display: none; }
+</style>
+<h1>Prove your PayPal payment</h1>
+<p>This finds the sandbox payment you sent for a Titian order and proves it with Reclaim's public attestor. Your PayPal
+  session stays in this browser: the attestor sees it only as encrypted, redacted bytes. What becomes public on
+  Stellar is the transaction id, the amount, the seller's PayPal address and the time.</p>
+<p><label>Order number <input id="order" inputmode="numeric"></label> <button id="go">Prove it</button></p>
+<p><label>PayPal transaction id, only if it is not found by itself <input id="tx" style="width: 13rem" autocomplete="off"></label></p>
+<p id="log" role="status"></p>
+<iframe id="prover" title="prover"></iframe>
+<script src="prove.js" type="module"></script>
+</html>

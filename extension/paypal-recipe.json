@@ -1,0 +1,63 @@
+{
+  "method": "GET",
+  "url": "https://www.sandbox.paypal.com/myaccount/activities/details/inline/{{paymentId}}",
+  "headers": {
+    "Accept": "application/json",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36",
+    "accept-language": "en-US,en;q=0.9",
+    "sec-ch-ua": "\"Google Chrome\";v=\"159\", \"Not/A)Brand\";v=\"8\", \"Chromium\";v=\"159\"",
+    "sec-ch-ua-mobile": "?0",
+    "sec-fetch-mode": "cors",
+    "sec-fetch-site": "same-origin"
+  },
+  "responseMatches": [
+    {
+      "type": "contains",
+      "value": "\"transactionId\":\"{{paymentId}}\""
+    },
+    {
+      "type": "contains",
+      "value": "\"email\":\"{{payee}}\""
+    },
+    {
+      "type": "contains",
+      "value": "\"gross\":{\"value\":\"{{amount}}\",\"currencyCode\":\"{{currency}}\"}"
+    },
+    {
+      "type": "contains",
+      "value": "\"timeCreatedInISO\":\"{{paidAt}}\""
+    },
+    {
+      "type": "contains",
+      "value": "\"status\":\"COMPLETED\""
+    },
+    {
+      "type": "contains",
+      "value": "\"moneyFlowDirection\":\"DEBIT\""
+    }
+  ],
+  "responseRedactions": [
+    {
+      "jsonPath": "$.data.transactionId",
+      "regex": "\"transactionId\":\"(?<paymentId>[A-Z0-9]+)\""
+    },
+    {
+      "jsonPath": "$.data.p2pRedirect.repeatTxn.email",
+      "regex": "\"email\":\"(?<payee>[^\"<>\\n]+)\""
+    },
+    {
+      "jsonPath": "$.data.amount.rawAmounts.gross",
+      "regex": "\"gross\":\\{\"value\":\"(?<amount>[0-9.]+)\",\"currencyCode\":\"(?<currency>[A-Z]{3})\"\\}"
+    },
+    {
+      "jsonPath": "$.data.timeCreatedInISO",
+      "regex": "\"timeCreatedInISO\":\"(?<paidAt>[^\"<>\\n]+)\""
+    },
+    {
+      "jsonPath": "$.data.status"
+    },
+    {
+      "jsonPath": "$.data.moneyFlowDirection"
+    }
+  ]
+}

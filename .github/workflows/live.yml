@@ -25,6 +25,19 @@ jobs:
               require("fs").writeFileSync("cfg.json", JSON.stringify(c));
             });'
       - run: npx -y @stellar/anchor-tests --home-domain titian-orbit.vercel.app --seps 1 6 10 12 24 31 38 -c cfg.json
+  buy-page:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm i --no-save --ignore-scripts playwright@1.66.1 && npx playwright install --with-deps chromium
+      - name: "/buy, clicked through in a browser: an order on a phone screen, and a bank transfer that pays a PIX code"
+        run: node scripts/ui-buy.mjs https://titian-orbit.vercel.app
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: buy-page, path: web/ui-*.png }
   wallet-journeys:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: web } }
