@@ -61,5 +61,20 @@ async function bounty() {
     process.exitCode = 1;
   }
 }
-await Promise.all([bounty(), buy("phone, plain order", { width: 390, height: 844 }, false), buy("desktop, bank to QR", { width: 1280, height: 900 }, true, "/request")]);
+/** A visitor gets their browser's language, and a language they picked themselves stays picked. */
+async function language() {
+  const page = await (await browser.newContext({ locale: "id-ID" })).newPage();
+  try {
+    await page.goto(`${base}/buy`);
+    await page.getByRole("button", { name: /^Wallet uji$/ }).waitFor({ timeout: 30_000 });
+    await page.getByRole("button", { name: "EN", exact: true }).click();
+    await page.reload();
+    await page.getByRole("button", { name: /^Test wallet$/ }).waitFor({ timeout: 30_000 });
+    console.log("language: Indonesian from the browser, English once picked");
+  } catch (e) {
+    console.error(`language: ${e.message}`);
+    process.exitCode = 1;
+  }
+}
+await Promise.all([language(), bounty(), buy("phone, plain order", { width: 390, height: 844 }, false), buy("desktop, bank to QR", { width: 1280, height: 900 }, true, "/request")]);
 await browser.close();

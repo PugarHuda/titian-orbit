@@ -137,7 +137,7 @@ Build, deploy and journey commands: [`AGENTS.md`](AGENTS.md) and [docs/try-it.md
 | | |
 |---|---|
 | [Try every feature](docs/try-it.md) | three-minute tour, by hand or by script |
-| [Test it for us](docs/testers.md) | ten minutes, six tasks, what to write down |
+| [Test it for us](docs/testers.md) ([Indonesian](docs/testers.id.md)) | ten minutes, six tasks, what to write down |
 | [Who it is for](docs/users.md) | the problem, the users, the numbers behind them |
 | [How it works](docs/how-it-works.md) | contract checks, safety nets, who can do what |
 | [Stellar features used](docs/stellar-features.md) | SEPs, CAPs and partner protocols |

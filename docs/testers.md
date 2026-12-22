@@ -1,5 +1,7 @@
 # Test Titian for us: ten minutes, six tasks
 
+[Bahasa Indonesia](testers.id.md)
+
 Everything is testnet: no real money, no app to install, no sign-up. Please do it without help and write down where you
 stopped or guessed. That is worth more to us than a compliment.
 

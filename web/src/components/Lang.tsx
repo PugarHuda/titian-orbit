@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useSyncExternalStore } from "react";
 
-// English is the default and the dictionary key: a string with no translation shows as is.
+// English is the fallback and the dictionary key: a string with no translation shows as is.
 // Client components call useT(); server-rendered text tagged data-i18n is swapped after load,
 // so static pages stay static.
 type Lang = "en" | "id" | "pt" | "es" | "tr";
@@ -1571,7 +1571,8 @@ const DICT: Record<Exclude<Lang, "en">, Record<string, string>> = {
 
 const subs = new Set<() => void>();
 const read = (): Lang => {
-  const v = typeof localStorage === "undefined" ? null : localStorage.getItem("lang");
+  // the visitor's own choice, else the browser's language
+  const v = typeof localStorage === "undefined" ? null : localStorage.getItem("lang") ?? navigator.language.slice(0, 2);
   return v === "id" || v === "pt" || v === "es" || v === "tr" ? v : "en";
 };
 function setLang(l: Lang) {
