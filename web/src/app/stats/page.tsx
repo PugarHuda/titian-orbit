@@ -72,6 +72,13 @@ export default async function Stats() {
         ) : <a href="https://github.com/PugarHuda/titian-orbit/actions/workflows/live.yml" suppressHydrationWarning data-i18n="">on GitHub</a>}.
       </p>
       <p className="note">
+        <span suppressHydrationWarning data-i18n="codeA">Contract code: the bytes running on-chain have sha256</span> <code title={s.code.sha256 ?? ""}>{s.code.sha256 ? `${s.code.sha256.slice(0, 8)}…${s.code.sha256.slice(-8)}` : "–"}</code>.{" "}
+        {s.code.attested === null ? <span suppressHydrationWarning data-i18n="codeUnknown">GitHub did not answer just now, so the build could not be checked.</span>
+          : s.code.attested ? <b className="okmsg" suppressHydrationWarning data-i18n="codeOk">GitHub has a signed record that our public repository built exactly these bytes.</b>
+            : <b className="err" suppressHydrationWarning data-i18n="codeBad">GitHub has no signed build record for these bytes.</b>}{" "}
+        <a href="https://github.com/PugarHuda/titian-orbit/blob/main/docs/security-review.md" suppressHydrationWarning data-i18n="codeHow">Security notes</a>
+      </p>
+      <p className="note">
         <span suppressHydrationWarning data-i18n="sinceA">Since this contract was deployed:</span> {s.allTime.settled} <span suppressHydrationWarning data-i18n="sinceB">of</span> {s.allTime.orders} <span suppressHydrationWarning data-i18n="sinceC">orders settled,</span> {f(s.allTime.volume)} <span suppressHydrationWarning data-i18n="sinceD">USDC released,</span>
         {" "}{s.allTime.disputes} <span suppressHydrationWarning data-i18n="sinceE">disputes. These counters live in the contract (</span><code>totals</code><span suppressHydrationWarning data-i18n="sinceF">), so they do not depend on how
         much history the RPC keeps.</span>

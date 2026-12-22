@@ -1,6 +1,6 @@
 // Demo rail only: simulates the bank transfer and has the demo attestor sign the claim.
 import { signDemoClaim } from "@/lib/demoAttest";
-import { fail, ipOf, json, limited } from "@/lib/http";
+import { fail, ipOf, json, limited, settledOrder } from "@/lib/http";
 import { contractError, fulfill, intentView } from "@/lib/relay";
 
 export async function POST(req: Request) {
@@ -14,6 +14,7 @@ export async function POST(req: Request) {
     if (i.provider !== "demo") return fail("this intent is on a real payment rail: prove it with Reclaim");
     const proof = await signDemoClaim({ intentId: i.intentId, amount: (Math.floor(Math.round(Number(i.fiatDue) * 100) * part) / 100).toFixed(2), currency: i.currency, recipient: i.payee });
     const hash = await fulfill(i.intentId, proof);
+    await settledOrder(i.intentId);
     return json({ ok: true, hash, claim: { context: proof.context.toString(), owner: proof.owner.toString() } });
   } catch (e) {
     return fail(contractError(e));

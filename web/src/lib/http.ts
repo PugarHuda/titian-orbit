@@ -74,6 +74,14 @@ export async function limited(key: string, max: number, windowSec: number): Prom
   hits.set(key, recent);
   return over;
 }
+/** New accounts may leave eight orders open an hour per connection. A settled order gives its place back, so testing the
+ *  whole flow again and again never reaches the limit; only orders left open count. Once per order: the note is deleted. */
+export const OPEN_ORDERS = 8;
+export const noteOrder = (intentId: number, ip: string) => kv([["SET", `titian:rl:order:${intentId}`, ip, "EX", "3600"]]);
+export async function settledOrder(intentId: number) {
+  const ip = (await kv([["GETDEL", `titian:rl:order:${intentId}`]]))?.[0];
+  if (typeof ip === "string") await kv([["DECR", `titian:rl:new-ip:${ip}`]]);
+}
 // Vercel sets x-real-ip itself and overwrites x-forwarded-for, so neither can be spoofed there.
 // Behind another proxy, use the hop that proxy appends instead.
 export const ipOf = (req: Request) =>

@@ -146,7 +146,7 @@ Build, deploy and journey commands: [`AGENTS.md`](AGENTS.md) and [docs/try-it.md
 | [Stellar features used](docs/stellar-features.md) | SEPs, CAPs and partner protocols |
 | [CCTP](docs/cctp.md) · [Fystack and Gaian](docs/fystack-gaian.md) · [Anchor](docs/anchor.md) | integration details |
 | [Contract v1.6](docs/v16.md) and its [testnet run](docs/v16-testnet.md); [v1.5](docs/v15.md) and [its run](docs/v15-testnet.md) | what changed, with transactions |
-| [Security review](docs/security-review.md) · [Lessons](docs/lessons.md) · [Roadmap](docs/roadmap.md) | findings, notes, what is left |
+| [Security review](docs/security-review.md) · [Lessons](docs/lessons.md) · [Surviving a storage-rent spike](docs/storage-rent.md) · [Roadmap](docs/roadmap.md) | findings, notes, what is left |
 
 ```
 contracts/ramp/        Soroban escrow (Rust, soroban-sdk 30) + 62 tests

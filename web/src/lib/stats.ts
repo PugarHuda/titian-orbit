@@ -1,6 +1,7 @@
 // Public numbers for /stats: last week's activity from contract events, and live escrow
 // totals checked against the contract's actual USDC balance (proof of reserves).
-import { Asset, contract } from "@stellar/stellar-sdk";
+import { createHash } from "node:crypto";
+import { Asset, contract, rpc } from "@stellar/stellar-sdk";
 import { CONTRACT_ID, PASSPHRASE, RPC_URL, USDC_ISSUER } from "./config";
 import { contractEvents } from "./events";
 import { readClient } from "./ramp";
@@ -53,8 +54,14 @@ export async function stats() {
   const live = await fetch("https://api.github.com/repos/PugarHuda/titian-orbit/actions/workflows/live.yml/runs?per_page=1&status=completed", {
     headers: { accept: "application/vnd.github+json", "user-agent": "titian-stats" }, signal: AbortSignal.timeout(4000),
   }).then((r) => r.json(), () => null).then((j) => j?.workflow_runs?.[0] as { conclusion: string; updated_at: string; html_url: string } | undefined, () => undefined);
+  // the code that runs, hashed here, and whether GitHub's own signature says our public workflow built exactly those bytes
+  const code = await new rpc.Server(RPC_URL).getContractWasmByContractId(CONTRACT_ID).then((w) => createHash("sha256").update(w).digest("hex"), () => null);
+  const built = code && await fetch(`https://api.github.com/repos/PugarHuda/titian-orbit/attestations/sha256:${code}`, {
+    headers: { accept: "application/vnd.github+json", "user-agent": "titian-stats" }, signal: AbortSignal.timeout(4000),
+  }).then(async (r) => (r.ok ? ((await r.json()).attestations?.length ?? 0) > 0 : r.status === 404 ? false : null), () => null);
   return {
     attestor,
+    code: { sha256: code, attested: code ? built : null },
     liveChecks: live ? { ok: live.conclusion === "success", at: live.updated_at, url: live.html_url } : null,
     allTime: { orders: Number(t.orders), settled: Number(t.settled), volume: n(t.volume), disputes: Number(t.disputes) },
     week: {

@@ -51,7 +51,10 @@ const offer = offers.find((o: { provider: string; available: string; paused?: bo
 if (!offer) throw new Error("no demo-rail offer with 5 USDC available right now");
 const res = await post("/api/reserve", { token, offerId: offer.id, amount: "5" });
 check("order reserved in the escrow", res.intentId !== undefined, `intent #${res.intentId}: pay ${res.fiatDue} ${res.currency}${res.hash ? `  ${EXPERT}/tx/${res.hash}` : ""}`);
-if (res.intentId === undefined) throw new Error(JSON.stringify(res));
+if (res.intentId === undefined) {
+  console.log(`\nStopped: the server did not open the order. Its answer: ${res.error ?? JSON.stringify(res)}`);
+  process.exit(1);
+}
 
 // 3. forged proofs: the server signs a dishonest record, the contract judges it in simulation
 for (const attack of ["underpay", "stranger", "other", "old", "forge"]) {

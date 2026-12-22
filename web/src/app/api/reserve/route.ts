@@ -2,7 +2,7 @@
 // SEP-24 interactive token (carries the deposit id) or a plain SEP-10 token from the web app.
 // The buyer never pays fees; the anchor key relays.
 import { txRef, verifyJwt } from "@/lib/anchor";
-import { ipOf, fail, json, kv, limited, toStroops } from "@/lib/http";
+import { ipOf, fail, json, kv, limited, noteOrder, OPEN_ORDERS, toStroops } from "@/lib/http";
 import { topUpEur } from "@/lib/liquidity";
 import { reportsOf } from "@/lib/med";
 import { after } from "next/server";
@@ -63,7 +63,7 @@ export async function POST(req: Request) {
   const depositBps = (await buyerDeposits([Number(b.offerId)]))[Number(b.offerId)] ?? 0;
   if (fresh && !depositBps) {
     if (await limited(`new-acct:${recipient}`, 2, 3600)) return fail("new accounts can open two orders an hour: finish or cancel the one you have, or wait a little", 429);
-    if (await limited(`new-ip:${ipOf(req)}`, 8, 3600)) return fail("new accounts on your internet connection have opened eight orders this hour: try again later, or on another connection", 429);
+    if (await limited(`new-ip:${ipOf(req)}`, OPEN_ORDERS, 3600)) return fail("new accounts on your internet connection have left eight orders unpaid this hour: finish one, try again later, or use another connection", 429);
   }
   // a seller reported a reversed transfer from this account (Pix MED style, lib/med.ts)
   const med = await reportsOf(recipient);
@@ -113,6 +113,7 @@ export async function POST(req: Request) {
   if (bounty && offer.available < amount) await makeRoom();
   try {
     const { intentId, hash } = await reserve(recipient, Number(b.offerId), amount, ref, onward);
+    if (fresh) await noteOrder(intentId, ipOf(req));
     if (bounty) await kv([["LPUSH", `titian:bounty:orders:${CONTRACT_ID}`, String(intentId)]]);
     after(() => keepFunded(anchorKeypair().publicKey(), 4000).catch((e) => console.error("anchor XLM", e)));
     // the demo seller restocks as it sells, so a busy hour does not leave the next visitor without a seller

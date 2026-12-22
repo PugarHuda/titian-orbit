@@ -65,6 +65,8 @@ hours later one call needed 449 XLM, more than a transaction's fee field can hol
   17 times less. A record that is not touched for a week is archived, not deleted, and the next call that names it
   restores it, so a spent payment id cannot be used twice.
 
+How to check any contract, and what we learned: [storage-rent.md](storage-rent.md).
+
 What remains: the code and the instance are prepaid for 30 days, to 2027-01-21 ([`deploy.ts`](../web/scripts/deploy.ts)).
 After that, the first call restores them and pays for it. The CCTP hook shows why that
 matters: its own code extends its storage when under 6 days are left, and on 2026-12-22 that put 7,719 XLM on one buyer's
