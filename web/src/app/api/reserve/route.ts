@@ -34,7 +34,7 @@ export async function POST(req: Request) {
   const recipient = t.sub;
   const ref = t.txid ? txRef(t.txid) : undefined;
   // the gate: offers on this anchor need its co-signature, so these limits bind on-chain too
-  if ((await limited(`ip:${ipOf(req)}`, 12, 600)) || (await limited(`acct:${recipient}`, 6, 600))) {
+  if ((await limited(`ip:${ipOf(req)}`, 30, 600)) || (await limited(`acct:${recipient}`, 6, 600))) {
     return fail("too many orders in a short time: wait a few minutes", 429);
   }
   // remittance: the USDC becomes a cash-out offer paying someone's bank, in the sender's name

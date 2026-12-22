@@ -22,7 +22,7 @@ export async function POST(req: Request) {
   // the records carry the seller's account, which only this order's buyer may see
   const t = verifyJwt(token);
   if (!t) return fail("sign in with your wallet first (your session may have expired)", 403);
-  if (await limited(`tamper:${ipOf(req)}`, 30, 600)) return fail("too many attempts: try again in a few minutes", 429);
+  if (await limited(`tamper:${ipOf(req)}`, 150, 600)) return fail("too many attempts: try again in a few minutes", 429);
   const i = await intentView(Number(intentId));
   if (i.recipient !== t.sub) return fail("this is not your order", 403);
   if (i.provider !== "demo") return fail("the tamper demo runs on the demo rail only");

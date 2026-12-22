@@ -4,7 +4,7 @@ import { fail, ipOf, json, limited, settledOrder } from "@/lib/http";
 import { contractError, fulfill, intentView } from "@/lib/relay";
 
 export async function POST(req: Request) {
-  if (await limited(`prove-demo:${ipOf(req)}`, 20, 600)) return fail("too many requests from here: try again in a few minutes", 429);
+  if (await limited(`prove-demo:${ipOf(req)}`, 30, 600)) return fail("too many requests from here: try again in a few minutes", 429);
   // `share` underpays on purpose (0.75 = 75%), to show the contract releasing only what was paid
   const { intentId, share } = await req.json();
   const part = share === undefined ? 1 : Number(share);
