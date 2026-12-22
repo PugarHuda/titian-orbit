@@ -323,10 +323,10 @@ fn check_real_proof(json: &str, from: &str, to: &str) {
     let a = Address::generate(&env);
     let id = env.register(Ramp, (a.clone(), a.clone(), a, 300u32, 3600u64));
     let att = vec![&env, BytesN::from_array(&env, &att)];
-    env.as_contract(&id, || crate::verify_claim(&env, &p, &att, 1));
+    env.as_contract(&id, || crate::verify_claims(&env, &vec![&env, p.clone()], &att, 1));
     // one changed byte in the context must break it
     p.context = Bytes::from_slice(&env, j["context"].as_str().unwrap().replace(from, to).as_bytes());
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| env.as_contract(&id, || crate::verify_claim(&env, &p, &att, 1))));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| env.as_contract(&id, || crate::verify_claims(&env, &vec![&env, p.clone()], &att, 1))));
     assert!(r.is_err());
 }
 
@@ -415,19 +415,19 @@ fn buyer_limits_grow_with_history() {
     let t = setup();
     let sealed = Bytes::from_slice(&t.env, b"x");
     let o = t.ramp.create_offer(&t.seller, &(500 * USDC_UNIT), &symbol_short!("EUR"), &PRICE, &symbol_short!("wise"), &payee_hash(&t.env, "seller-wise-42"), &sealed, &open_terms());
-    assert_eq!(t.ramp.buyer_limit(&t.buyer), 100 * USDC_UNIT);
+    assert_eq!(t.ramp.rail_limit(&t.buyer, &symbol_short!("wise")), 100 * USDC_UNIT);
     let r = t.ramp.try_signal_intent(&t.buyer, &t.buyer, &o, &(101 * USDC_UNIT), &None, &None);
     assert_eq!(r.unwrap_err().unwrap().get_code(), Error::OverLimit as u32);
     // a seller's manual release does not count: no farming limits with a sock-puppet buyer
     let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &USDC_UNIT, &None, &None);
     t.ramp.seller_release(&i);
-    assert_eq!(t.ramp.buyer_limit(&t.buyer), 100 * USDC_UNIT);
+    assert_eq!(t.ramp.rail_limit(&t.buyer, &symbol_short!("wise")), 100 * USDC_UNIT);
     // a proven purchase does
     let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &USDC_UNIT, &None, &None);
     let created = t.env.ledger().timestamp();
     let ctx = context(i, "0.93", "seller-wise-42", "EUR", "7", created * 1000);
     t.ramp.fulfill(&i, &sign(&t.env, &t.sk, &ctx, created as u32));
-    assert_eq!(t.ramp.buyer_limit(&t.buyer), 200 * USDC_UNIT);
+    assert_eq!(t.ramp.rail_limit(&t.buyer, &symbol_short!("wise")), 200 * USDC_UNIT);
     let r = t.ramp.try_set_policy(&101, &t.admin, &vec![&t.env, t.admin.clone()], &1, &500, &USDC_UNIT, &USDC_UNIT);
     assert_eq!(r.unwrap_err().unwrap().get_code(), Error::FeeTooHigh as u32);
 }
@@ -1571,7 +1571,7 @@ fn a_buyer_can_have_the_usdc_paid_to_a_muxed_address() {
 /// checks its invariants on every platform; libFuzzer explores further in CI (fuzz/).
 #[test]
 fn fuzz_harness_holds_its_invariants_on_seeded_runs() {
-    let (mut intents, mut settled, mut refused, mut muxed) = (0, 0, 0, 0);
+    let (mut intents, mut settled, mut refused, mut muxed, mut partials, mut reversals) = (0, 0, 0, 0, 0, 0);
     for seed in 0..12u64 {
         let mut r = Lcg(seed);
         let bytes: std::vec::Vec<u8> = (0..2_000).map(|_| r.next() as u8).collect();
@@ -1580,8 +1580,186 @@ fn fuzz_harness_holds_its_invariants_on_seeded_runs() {
         settled += w.ramp.totals().settled;
         refused += w.oracle_refusals;
         muxed += w.muxed_payouts;
+        partials += w.partials;
+        reversals += w.reversals;
     }
-    std::println!("harness: {intents} intents, {settled} settled, {refused} refused by the oracle guard, {muxed} paid to a muxed address");
+    std::println!("harness: {intents} intents, {settled} settled, {refused} refused by the oracle guard, {muxed} paid to a muxed address, {partials} in part, {reversals} reversed");
     // the runs must reach the paths, not only fail calls
-    assert!(intents > 30 && settled > 20 && refused > 0 && muxed > 0);
+    assert!(intents > 30 && settled > 20 && refused > 0 && muxed > 0 && partials > 0 && reversals > 0);
+}
+
+// ---- v1.6 ----
+
+#[test]
+fn a_rails_history_raises_the_limit_on_that_rail_only() {
+    let t = setup();
+    t.ramp.set_provider(&symbol_short!("paypal"), &spec(&t.env, &[&t.sk], 1));
+    let (o, now) = (offer(&t), t.env.ledger().timestamp());
+    let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &(10 * USDC_UNIT), &None, &None);
+    t.ramp.fulfill(&i, &sign(&t.env, &t.sk, &context(i, "9.30", "seller-wise-42", "EUR", "1", now * 1000), now as u32));
+    assert_eq!(t.ramp.rail_limit(&t.buyer, &symbol_short!("wise")), 200 * USDC_UNIT);
+    assert_eq!(t.ramp.rail_limit(&t.buyer, &symbol_short!("paypal")), 100 * USDC_UNIT);
+    t.ramp.set_rail_risk(&symbol_short!("paypal"), &5_000);
+    assert_eq!(t.ramp.rail_limit(&t.buyer, &symbol_short!("paypal")), 50 * USDC_UNIT);
+}
+
+#[test]
+fn attestors_with_their_own_sessions_reach_the_threshold_together() {
+    let t = setup();
+    let (a2, rogue) = (SigningKey::from_slice(&[8u8; 32]).unwrap(), SigningKey::from_slice(&[9u8; 32]).unwrap());
+    t.ramp.set_provider(&symbol_short!("wise"), &spec(&t.env, &[&t.sk, &a2], 2));
+    let o = offer(&t);
+    let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &(10 * USDC_UNIT), &None, &None);
+    let now = t.env.ledger().timestamp();
+    let c = context(i, "9.30", "seller-wise-42", "EUR", "1", now * 1000);
+    // each signs at its own second, so the two digests differ and one Proof cannot hold both
+    let (p1, p2) = (sign(&t.env, &t.sk, &c, now as u32), sign(&t.env, &a2, &c, now as u32 + 3));
+    let go = |ps: &[Proof]| code(t.ramp.try_fulfill_multi(&i, &Vec::from_slice(&t.env, ps)));
+    assert_eq!(go(&[]), Error::UnknownAttestor as u32);
+    assert_eq!(go(&[p1.clone()]), Error::UnknownAttestor as u32);
+    assert_eq!(go(&[p1.clone(), sign(&t.env, &t.sk, &c, now as u32 + 3)]), Error::UnknownAttestor as u32); // the same one twice
+    assert_eq!(go(&[p1.clone(), p2.clone(), sign(&t.env, &rogue, &c, now as u32)]), Error::UnknownAttestor as u32);
+    let other = context(i, "9.30", "seller-wise-42", "EUR", "2", now * 1000);
+    assert_eq!(go(&[p1.clone(), sign(&t.env, &a2, &other, now as u32)]), Error::ClaimIdentifierMismatch as u32);
+    t.ramp.fulfill_multi(&i, &vec![&t.env, p1, p2]);
+    assert_eq!(t.usdc.balance(&t.buyer), net(10 * USDC_UNIT));
+}
+
+#[test]
+fn an_underpaid_order_releases_the_share_that_was_paid() {
+    let t = setup();
+    let o = offer(&t);
+    let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &(10 * USDC_UNIT), &None, &None);
+    let now = t.env.ledger().timestamp();
+    let pay = |amount: &str, pid: &str| sign(&t.env, &t.sk, &context(i, amount, "seller-wise-42", "EUR", pid, now * 1000), now as u32);
+    // fulfill still refuses it, and so does a payment under half of what is due
+    assert_eq!(code(t.ramp.try_fulfill(&i, &pay("6.20", "1"))), Error::AmountTooLow as u32);
+    assert_eq!(code(t.ramp.try_fulfill_partial(&i, &pay("4.64", "1"))), Error::AmountTooLow as u32);
+    t.ramp.fulfill_partial(&i, &pay("6.20", "1"));
+    let auths = t.env.auths();
+    assert_eq!(auths[0].0, t.buyer, "only the order's caller may end it short");
+    let part = 10 * USDC_UNIT * 620 / 930;
+    assert_eq!(t.usdc.balance(&t.buyer), part - 10 * USDC_UNIT * 25 / 10_000 * part / (10 * USDC_UNIT));
+    let of = t.ramp.offer(&o);
+    assert_eq!((of.available, of.locked, of.sold), (100 * USDC_UNIT - part, 0, part));
+    assert_eq!(t.ramp.rail_limit(&t.buyer, &symbol_short!("wise")), 100 * USDC_UNIT);
+    // that transfer is spent
+    let j = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &(5 * USDC_UNIT), &None, &None);
+    assert_eq!(fulfill_err(&t, j, &context(j, "6.20", "seller-wise-42", "EUR", "1", now * 1000)), Error::PaymentAlreadyUsed as u32);
+}
+
+fn reversal(t: &T, i: u64, pid: &str, sk: &SigningKey) -> Proof {
+    let now = t.env.ledger().timestamp();
+    let c = context(i, "9.30", "seller-wise-42", "EUR", pid, now * 1000).replace(r#""contextMessage":""#, r#""contextMessage":"reversal:"#);
+    sign(&t.env, sk, &c.replace(PHASH, "0xrev"), now as u32)
+}
+
+#[test]
+fn a_reversed_payment_blocks_the_buyer_until_they_repay() {
+    let t = setup();
+    let wise = symbol_short!("wise");
+    let mut rs = spec(&t.env, &[&t.sk], 1);
+    rs.provider_hash = Bytes::from_slice(&t.env, b"0xrev");
+    let o = offer(&t);
+    let now = t.env.ledger().timestamp();
+    let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &(10 * USDC_UNIT), &None, &None);
+    let paid = sign(&t.env, &t.sk, &context(i, "9.30", "seller-wise-42", "EUR", "77", now * 1000), now as u32);
+    t.ramp.set_reversal(&wise, &rs);
+    assert_eq!(code(t.ramp.try_prove_reversal(&i, &reversal(&t, i, "77", &t.sk))), Error::NotFound as u32); // not settled yet
+    t.ramp.fulfill(&i, &paid);
+    // the payment claim itself, another payment, another order's claim, and a stranger's signature
+    assert_eq!(code(t.ramp.try_prove_reversal(&i, &paid)), Error::WrongProvider as u32);
+    assert_eq!(code(t.ramp.try_prove_reversal(&i, &reversal(&t, i, "78", &t.sk))), Error::WrongIntent as u32);
+    assert_eq!(code(t.ramp.try_prove_reversal(&i, &reversal(&t, i + 1, "77", &t.sk))), Error::WrongIntent as u32);
+    let rogue = SigningKey::from_slice(&[9u8; 32]).unwrap();
+    assert_eq!(code(t.ramp.try_prove_reversal(&i, &reversal(&t, i, "77", &rogue))), Error::UnknownAttestor as u32);
+
+    let (before, pool) = (t.usdc.balance(&t.seller), t.ramp.insurance());
+    t.ramp.prove_reversal(&i, &reversal(&t, i, "77", &t.sk));
+    // insurance pays the seller only what the seller's own sales put in
+    assert_eq!((t.usdc.balance(&t.seller) - before, t.ramp.insurance()), (pool, 0));
+    assert_eq!(code(t.ramp.try_signal_intent(&t.buyer, &t.buyer, &o, &USDC_UNIT, &None, &None)), Error::Reversed as u32);
+    assert_eq!(code(t.ramp.try_prove_reversal(&i, &reversal(&t, i, "77", &t.sk))), Error::NotFound as u32); // once
+
+    StellarAssetClient::new(&t.env, &t.usdc.address).mint(&t.buyer, &USDC_UNIT);
+    let before = t.usdc.balance(&t.seller);
+    t.ramp.repay_reversal(&t.buyer, &i);
+    assert_eq!(t.usdc.balance(&t.seller) - before, 10 * USDC_UNIT);
+    assert_eq!(code(t.ramp.try_repay_reversal(&t.buyer, &i)), Error::NotFound as u32);
+    t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &USDC_UNIT, &None, &None);
+}
+
+#[test]
+fn a_reversal_must_come_within_its_window() {
+    let t = setup();
+    let mut rs = spec(&t.env, &[&t.sk], 1);
+    rs.provider_hash = Bytes::from_slice(&t.env, b"0xrev");
+    t.ramp.set_reversal(&symbol_short!("wise"), &rs);
+    let (o, now) = (offer(&t), t.env.ledger().timestamp());
+    let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &USDC_UNIT, &None, &None);
+    t.ramp.fulfill(&i, &sign(&t.env, &t.sk, &context(i, "0.93", "seller-wise-42", "EUR", "5", now * 1000), now as u32));
+    t.env.ledger().set_timestamp(now + 90 * 86_400 + 1);
+    assert_eq!(code(t.ramp.try_prove_reversal(&i, &reversal(&t, i, "5", &t.sk))), Error::IntentExpired as u32);
+}
+
+#[contract]
+struct MockMultiEscrow;
+#[contractimpl]
+impl MockMultiEscrow {
+    pub fn __constructor(env: Env, e: crate::tw::TwMultiEscrow) {
+        env.storage().instance().set(&0u32, &e);
+    }
+    pub fn get_escrow(env: Env) -> crate::tw::TwMultiEscrow {
+        env.storage().instance().get(&0u32).unwrap()
+    }
+    pub fn resolve_milestone_dispute(env: Env, dispute_resolver: Address, milestone_index: u32, trustless_work_address: Address, distributions: Map<Address, i128>) {
+        dispute_resolver.require_auth();
+        let _ = trustless_work_address;
+        let mut e = Self::get_escrow(env.clone());
+        let mut m = e.milestones.get(milestone_index).unwrap();
+        assert!(m.flags.disputed && !m.flags.resolved && e.roles.dispute_resolver == dispute_resolver);
+        m.flags.resolved = true;
+        e.milestones.set(milestone_index, m);
+        env.storage().instance().set(&0u32, &e);
+        for (to, amount) in distributions.iter() {
+            token::Client::new(&env, &e.trustline.address).transfer(&env.current_contract_address(), &to, &amount);
+        }
+    }
+}
+
+#[test]
+fn each_milestone_is_paid_proven_and_resolved_on_its_own() {
+    let t = setup();
+    t.ramp.set_tw_platform(&Address::generate(&t.env));
+    let s = |v: &str| soroban_sdk::String::from_str(&t.env, v);
+    let (buyer, a) = (Address::generate(&t.env), Address::generate(&t.env));
+    let ms = |disputed: bool| crate::tw::TwMultiMilestone { amount: 25 * USDC_UNIT, description: s("d"), evidence: s(""), flags: crate::tw::TwMilestoneFlags { approved: false, disputed, released: false, resolved: false }, receiver: buyer.clone(), status: s("") };
+    let e = crate::tw::TwMultiEscrow {
+        description: s("d"), engagement_id: s(&format!("titian:{}", strkey(&t.seller))), milestones: vec![&t.env, ms(true), ms(true), ms(false)], platform_fee: 25, receiver_memo: 0,
+        roles: crate::tw::TwMultiRoles { approver: a.clone(), dispute_resolver: t.ramp.address.clone(), platform: a.clone(), release_signer: a.clone(), service_provider: a },
+        title: s("t"), trustline: crate::tw::TwTrustline { address: t.usdc.address.clone() },
+    };
+    let esc = t.env.register(MockMultiEscrow, (e,));
+    StellarAssetClient::new(&t.env, &t.usdc.address).mint(&esc, &(75 * USDC_UNIT));
+    for k in 0..3u32 {
+        t.ramp.register_milestone(&t.seller, &esc, &k, &symbol_short!("wise"), &payee_hash(&t.env, "seller-wise-42"), &symbol_short!("EUR"), &2_500);
+    }
+    let now = t.env.ledger().timestamp();
+    let proof = |msg: &str, pid: &str| sign(&t.env, &t.sk, &context(0, "25.00", "seller-wise-42", "EUR", pid, now * 1000).replace(r#""contextMessage":"0""#, &format!(r#""contextMessage":"{msg}""#)), now as u32);
+    let id = format!("{}:{}", strkey(&esc), strkey(&t.seller));
+    // a proof for another tranche, or for the whole escrow, does not pay this one
+    assert_eq!(code(t.ramp.try_prove_milestone(&t.seller, &esc, &0, &proof(&format!("{id}:1"), "1"))), Error::WrongIntent as u32);
+    assert_eq!(code(t.ramp.try_prove_milestone(&t.seller, &esc, &0, &proof(&id, "1"))), Error::WrongIntent as u32);
+    t.ramp.prove_milestone(&t.seller, &esc, &0, &proof(&format!("{id}:0"), "1"));
+    assert_eq!(code(t.ramp.try_prove_milestone(&t.seller, &esc, &1, &proof(&format!("{id}:1"), "1"))), Error::PaymentAlreadyUsed as u32);
+    // frozen: the paid tranche goes to the buyer, the unpaid one back to the seller after a day
+    t.ramp.resolve_milestone(&t.seller, &esc, &0);
+    assert_eq!(t.usdc.balance(&buyer), 25 * USDC_UNIT);
+    assert_eq!(code(t.ramp.try_resolve_milestone(&t.seller, &esc, &1)), Error::IntentNotExpired as u32);
+    t.env.ledger().set_timestamp(now + 86_400);
+    let before = t.usdc.balance(&t.seller);
+    t.ramp.resolve_milestone(&t.seller, &esc, &1);
+    assert_eq!(t.usdc.balance(&t.seller) - before, 25 * USDC_UNIT);
+    assert_eq!(code(t.ramp.try_resolve_milestone(&t.seller, &esc, &2)), Error::NotDisputed as u32); // not frozen
+    assert_eq!(code(t.ramp.try_resolve_milestone(&t.seller, &esc, &1)), Error::NotDisputed as u32); // done
 }

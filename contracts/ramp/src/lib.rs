@@ -24,7 +24,7 @@ pub mod harness;
 
 pub use oracle::{Guard, Source};
 use oracle::{Asset, ReflectorClient, USD_SCALE};
-use tw::TwClient;
+use tw::{TwClient, TwMultiClient};
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, symbol_short, token,
     xdr::ToXdr, Address, Bytes, BytesN, Env, IntoVal, Map, MuxedAddress, String, Symbol, Val, Vec,
@@ -101,6 +101,8 @@ pub enum Error {
     OracleDiverged = 48,
     /// USDC is further from 1.00 USD than the peg guard allows.
     Depegged = 49,
+    /// A payment this buyer was paid out for was proven reversed, and not repaid since.
+    Reversed = 50,
 }
 
 /// Highest protocol fee the admin can ever set: 1%.
@@ -147,6 +149,8 @@ pub const COMMIT_WINDOW: u64 = 43_200;
 /// The appellant posts 5% of the order: refunded if the appeal overturns the ruling, otherwise
 /// it goes to the insurance pool.
 const APPEAL_BOND_BPS: i128 = 500;
+/// How long after a release its payment can be proven reversed.
+const REVERSAL_WINDOW: u64 = 90 * 86_400;
 /// A seller with this many sales and no lost disputes posts half the bond.
 const TRUSTED_FILLS: u32 = 10;
 
@@ -377,7 +381,8 @@ pub struct Reputation {
     pub volume: i128,
     /// Sum of seconds from reservation to release, over `fills`.
     pub secs: u64,
-    /// Disputes the panel decided against this seller.
+    /// Seller side: disputes the panel decided against them. Buyer side: their payments proven
+    /// reversed after the release and not repaid (`prove_reversal`).
     pub lost: u32,
     /// Buyer side: orders left to expire or lost to the panel since `strike_at`.
     pub strikes: u32,
@@ -460,6 +465,56 @@ enum Key {
     Guard(Symbol),
     /// Where an intent's USDC goes instead of the recipient's wallet, as a (muxed) strkey.
     Payout(u64),
+    /// Purchases settled by a proof, per buyer and rail: what raises their limit on that rail.
+    RailFills(Address, Symbol),
+    /// The payment that settled an order, kept so its reversal can be proven.
+    Receipt(u64),
+    /// An order whose payment was proven reversed, until the buyer repays it.
+    Reversal(u64),
+    /// How to read a rail's claim that a payment was reversed.
+    ReversalSpec(Symbol),
+    /// Payment terms of one milestone of a Trustless Work multi-release escrow.
+    Milestone(Address, Address, u32),
+}
+
+/// The payment a settled order was released for.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Receipt {
+    pub seller: Address,
+    pub buyer: Address,
+    pub amount: i128,
+    pub provider: Symbol,
+    pub payee_hash: BytesN<32>,
+    pub payment_id: Bytes,
+    pub at: u64,
+}
+
+/// A payment was clawed back after its USDC was released. `paid` went to the seller from insurance.
+#[contractevent]
+pub struct ReversalProven {
+    #[topic]
+    pub intent_id: u64,
+    pub seller: Address,
+    pub buyer: Address,
+    pub paid: i128,
+}
+
+#[contractevent]
+pub struct ReversalRepaid {
+    #[topic]
+    pub intent_id: u64,
+    pub by: Address,
+    pub amount: i128,
+}
+
+#[contractevent]
+pub struct MilestoneProven {
+    #[topic]
+    pub escrow: Address,
+    pub index: u32,
+    pub seller: Address,
+    pub payment_id: Bytes,
 }
 
 /// A post-settlement hook ran: `pulled` is what it took, the rest went to the buyer.
@@ -777,9 +832,14 @@ fn reveal_open(env: &Env, intent_id: u64, panel: &Vec<Address>, commits: &Map<Ad
         || env.storage().persistent().get::<Key, u64>(&Key::CommitAt(intent_id)).is_some_and(|at| env.ledger().timestamp() >= at + COMMIT_WINDOW)
 }
 
-fn buyer_limit(env: &Env, c: &Config, recipient: &Address) -> i128 {
-    let r: Reputation = env.storage().persistent().get(&Key::Buyer(recipient.clone())).unwrap_or_default();
-    (c.base_limit * (1 + r.fills as i128)).min(c.max_limit)
+/// Most USDC `recipient` may reserve on a rail. Only purchases proven on that same rail raise it
+/// (a free demo-rail history buys no credit on PayPal), and a rail where payments can be clawed
+/// back (card-funded wallets, PayPal goods) gives a smaller share of it (`set_rail_risk`).
+fn rail_limit(env: &Env, c: &Config, recipient: &Address, provider: &Symbol) -> i128 {
+    let st = env.storage().persistent();
+    let fills: u32 = st.get(&Key::RailFills(recipient.clone(), provider.clone())).unwrap_or(0);
+    let risk: u32 = st.get(&Key::RailRisk(provider.clone())).unwrap_or(10_000);
+    (c.base_limit * (1 + fills as i128)).min(c.max_limit) * risk as i128 / 10_000
 }
 
 /// An order the buyer let expire, or lost to the panel. Three in a day: 24 hours off.
@@ -1019,6 +1079,9 @@ fn settle(env: &Env, intent_id: u64, i: &Intent, payment_id: Bytes, proven: bool
     bump_rep(env, Key::Rep(o.seller.clone()), i.amount, secs);
     if proven {
         bump_rep(env, Key::Buyer(i.recipient.clone()), i.amount, secs);
+        let k = Key::RailFills(i.recipient.clone(), o.provider.clone());
+        let fills: u32 = env.storage().persistent().get(&k).unwrap_or(0);
+        save(env, &k, &(fills + 1));
     }
     let c = cfg(env);
     let t = token::Client::new(env, &c.usdc);
@@ -1170,16 +1233,13 @@ fn fiat_due(amount: i128, price_e7: i128, decimals: u32) -> i128 {
     (num + den - 1) / den
 }
 
-/// Verifies attestor signatures over a claim rebuilt from its parts: at least `threshold`
-/// distinct attestors of this rail must have signed. Once this passes, every byte of
-/// `provider`, `parameters` and `context` is attested.
 /// Verifies a payment claim: attestor signatures, provider, context, payee, currency, amount,
 /// payment time; then spends its nullifier so one transfer settles one thing, ever.
-/// Returns the payment id.
+/// Returns the payment id and the amount paid.
 #[allow(clippy::too_many_arguments)]
-fn check_payment(env: &Env, p: &Proof, spec: &ProviderSpec, context: &[u8], payee_hash: &BytesN<32>, currency: &Symbol, fiat_due: i128, created: u64) -> Bytes {
+fn check_payment(env: &Env, ps: &Vec<Proof>, spec: &ProviderSpec, context: &[u8], payee_hash: &BytesN<32>, currency: &Symbol, min_paid: i128, created: u64) -> (Bytes, i128) {
     let env = env.clone();
-    verify_claim(&env, p, &spec.attestors, spec.threshold);
+    let p = verify_claims(&env, ps, &spec.attestors, spec.threshold);
 
     let mut buf = [0u8; proof::MAX_FIELD];
     let ctx = copy(&env, &p.context, &mut buf);
@@ -1203,7 +1263,7 @@ fn check_payment(env: &Env, p: &Proof, spec: &ProviderSpec, context: &[u8], paye
     }
     let paid = proof::parse_decimal(param(&env, ctx, &spec.amount_key), spec.fiat_decimals)
         .unwrap_or_else(|| panic_with_error!(&env, Error::MissingField));
-    if paid < fiat_due {
+    if paid < min_paid {
         panic_with_error!(&env, Error::AmountTooLow);
     }
     // payment must not predate the intent (stops replaying an old, unrelated transfer)
@@ -1233,10 +1293,33 @@ fn check_payment(env: &Env, p: &Proof, spec: &ProviderSpec, context: &[u8], paye
         panic_with_error!(&env, Error::PaymentAlreadyUsed);
     }
     save(&env, &Key::Used(nullifier), &true);
-    Bytes::from_slice(&env, pid)
+    (Bytes::from_slice(&env, pid), paid)
 }
 
-fn verify_claim(env: &Env, p: &Proof, attestors: &Vec<BytesN<20>>, threshold: u32) {
+/// At least `threshold` distinct attestors of the rail must have signed the claim. Attestors that
+/// ran their own TLS session sign the same provider, parameters and context at their own time, so
+/// each one's signature comes in its own `Proof`: all of them must state the same claim. Once this
+/// passes, every byte of the returned proof's `provider`, `parameters` and `context` is attested,
+/// and its time is the earliest any of them signed.
+fn verify_claims(env: &Env, ps: &Vec<Proof>, attestors: &Vec<BytesN<20>>, threshold: u32) -> Proof {
+    let mut p = ps.first().unwrap_or_else(|| panic_with_error!(env, Error::UnknownAttestor));
+    let mut seen: Vec<BytesN<20>> = Vec::new(env);
+    for q in ps.iter() {
+        if q.provider != p.provider || q.parameters != p.parameters || q.context != p.context {
+            panic_with_error!(env, Error::ClaimIdentifierMismatch);
+        }
+        p.timestamp_s = p.timestamp_s.min(q.timestamp_s);
+        recover_signers(env, &q, attestors, &mut seen);
+    }
+    if seen.len() < threshold.max(1) {
+        panic_with_error!(env, Error::UnknownAttestor);
+    }
+    p
+}
+
+/// Rebuilds the claim's digest from its parts and adds each signer to `seen`; a signer who is not
+/// one of `attestors` fails the claim.
+fn recover_signers(env: &Env, p: &Proof, attestors: &Vec<BytesN<20>>, seen: &mut Vec<BytesN<20>>) {
     let mut pre = Bytes::new(env);
     pre.append(&p.provider);
     pre.push_back(b'\n');
@@ -1254,7 +1337,6 @@ fn verify_claim(env: &Env, p: &Proof, attestors: &Vec<BytesN<20>>, threshold: u3
         .crypto()
         .keccak256(&Bytes::from_slice(env, &payload[..n]));
 
-    let mut seen: Vec<BytesN<20>> = Vec::new(env);
     for s in p.signatures.iter() {
         let sig = s.to_array();
         let mut rs = [0u8; 64];
@@ -1280,9 +1362,90 @@ fn verify_claim(env: &Env, p: &Proof, attestors: &Vec<BytesN<20>>, threshold: u3
             seen.push_back(addr);
         }
     }
-    if seen.len() < threshold.max(1) {
-        panic_with_error!(env, Error::UnknownAttestor);
+}
+
+/// `<escrow>:<seller>`, or `<escrow>:<seller>:<index>` for a milestone: what a claim for a
+/// Trustless Work escrow must name. Terms someone else registers for the same escrow cannot
+/// consume (and burn the nullifier of) the buyer's proof for the real seller's terms.
+fn escrow_context<'a>(escrow: &Address, seller: &Address, index: Option<u32>, buf: &'a mut [u8; 134]) -> &'a [u8] {
+    let mut n = 0;
+    for a in [escrow, seller] {
+        if n > 0 {
+            buf[n] = b':';
+            n += 1;
+        }
+        let a = a.to_string();
+        let l = a.len() as usize;
+        a.copy_into_slice(&mut buf[n..n + l]);
+        n += l;
     }
+    if let Some(i) = index {
+        let mut d = [0u8; 20];
+        let l = proof::write_u64(i as u64, &mut d);
+        buf[n] = b':';
+        buf[n + 1..n + 1 + l].copy_from_slice(&d[..l]);
+        n += 1 + l;
+    }
+    &buf[..n]
+}
+
+/// Where a frozen Trustless Work escrow (or milestone) goes, by rule: to its receiver with a valid
+/// payment proof, back to the seller with none after ESCROW_REFUND_AFTER. The seller must be the
+/// one the escrow names in its engagement id (`titian:<seller>`, fixed at deploy), so look-alike
+/// terms cannot collect the refund.
+fn escrow_goes_to(env: &Env, t: &EscrowTerms, seller: Address, receiver: Address, engagement_id: &String, asset: &Address) -> Address {
+    let mut eid = [0u8; 63];
+    eid[..7].copy_from_slice(b"titian:");
+    seller.to_string().copy_into_slice(&mut eid[7..]);
+    if *engagement_id != String::from_bytes(env, &eid) {
+        panic_with_error!(env, Error::NotParty);
+    }
+    if *asset != cfg(env).usdc {
+        panic_with_error!(env, Error::WrongCurrency);
+    }
+    if t.paid.is_some() {
+        receiver
+    } else if env.ledger().timestamp() >= t.created + ESCROW_REFUND_AFTER {
+        seller
+    } else {
+        panic_with_error!(env, Error::IntentNotExpired)
+    }
+}
+
+fn register_terms(env: &Env, k: &Key, provider: Symbol, payee_hash: BytesN<32>, currency: Symbol, fiat_due: i128) {
+    if env.storage().persistent().has(k) {
+        panic_with_error!(env, Error::EscrowExists);
+    }
+    if fiat_due <= 0 {
+        panic_with_error!(env, Error::BadAmount);
+    }
+    let spec: ProviderSpec = load(env, &Key::Provider(provider));
+    save(env, k, &EscrowTerms { spec, payee_hash, currency, fiat_due, created: env.ledger().timestamp(), paid: None });
+}
+
+fn tw_platform(env: &Env) -> Address {
+    env.storage().instance().get(&Key::TwPlatform).unwrap_or_else(|| panic_with_error!(env, Error::NotFound))
+}
+
+/// Checks a claim against an open order. `min_paid`: the least the payment may be. The buyer
+/// generated the claim for this order: copying it from the mempool into another one fails here.
+fn check_order(env: &Env, intent_id: u64, i: &Intent, ps: &Vec<Proof>, min_paid: i128) -> (Bytes, i128) {
+    // a disputed intent stays provable: a late proof settles the dispute (no slash: the
+    // panel never ruled)
+    if !i.disputed && env.ledger().timestamp() > i.expires {
+        panic_with_error!(env, Error::IntentExpired);
+    }
+    let o: Offer = load(env, &Key::Offer(i.offer_id));
+    let mut idb = [0u8; 20];
+    let n = proof::write_u64(intent_id, &mut idb);
+    check_payment(env, ps, &o.spec, &idb[..n], &o.payee_hash, &o.currency, min_paid, i.created)
+}
+
+/// Keeps what a reversal of this payment would have to match.
+fn save_receipt(env: &Env, intent_id: u64, i: &Intent, payment_id: &Bytes) {
+    let o: Offer = load(env, &Key::Offer(i.offer_id));
+    let r = Receipt { seller: o.seller, buyer: i.recipient.clone(), amount: i.amount, provider: o.provider, payee_hash: o.payee_hash, payment_id: payment_id.clone(), at: env.ledger().timestamp() };
+    save(env, &Key::Receipt(intent_id), &r);
 }
 
 #[contractimpl]
@@ -1548,13 +1711,13 @@ impl Ramp {
             panic_with_error!(&env, Error::InsufficientLiquidity);
         }
         let c = cfg(&env);
-        // a rail where payments can be clawed back (card-funded wallets, PayPal goods) gets a
-        // smaller share of the buyer's limit; 10_000 bps (the default) is the full limit
-        let rail: u32 = env.storage().persistent().get(&Key::RailRisk(o.provider.clone())).unwrap_or(10_000);
-        if amount > buyer_limit(&env, &c, &recipient) * rail as i128 / 10_000 {
+        if amount > rail_limit(&env, &c, &recipient, &o.provider) {
             panic_with_error!(&env, Error::OverLimit);
         }
         let br: Reputation = env.storage().persistent().get(&Key::Buyer(recipient.clone())).unwrap_or_default();
+        if br.lost > 0 {
+            panic_with_error!(&env, Error::Reversed);
+        }
         if br.strikes >= MAX_STRIKES && now < br.strike_at + STRIKE_WINDOW {
             panic_with_error!(&env, Error::Cooldown);
         }
@@ -2027,19 +2190,105 @@ impl Ramp {
     /// Releases the intent's USDC to its recipient against a valid payment claim.
     /// Anyone may submit (a relayer can pay the fee); the claim is bound to this intent.
     pub fn fulfill(env: Env, intent_id: u64, p: Proof) {
+        Self::fulfill_multi(env.clone(), intent_id, Vec::from_array(&env, [p]));
+    }
+
+    /// `fulfill` for a rail that needs several attestors, each with its own signed copy of the
+    /// same claim (see `verify_claims`).
+    pub fn fulfill_multi(env: Env, intent_id: u64, ps: Vec<Proof>) {
         let i: Intent = load(&env, &Key::Intent(intent_id));
-        // a disputed intent stays provable: a late proof settles the dispute (no slash: the
-        // panel never ruled)
-        if !i.disputed && env.ledger().timestamp() > i.expires {
+        let (pid, _) = check_order(&env, intent_id, &i, &ps, i.fiat_due);
+        save_receipt(&env, intent_id, &i, &pid);
+        settle(&env, intent_id, &i, pid, true);
+    }
+
+    /// The buyer paid less than the order asks (a typo, a bank's fee): releases the share they did
+    /// pay for and returns the rest to the offer. At least half must be paid, so a cent cannot buy
+    /// a buyer out of the strike and the lost deposit of an order they let go. The order's caller
+    /// signs, because it ends the order: nobody else may cut it short. It does not raise the
+    /// buyer's limit.
+    pub fn fulfill_partial(env: Env, intent_id: u64, p: Proof) {
+        let mut i: Intent = load(&env, &Key::Intent(intent_id));
+        i.caller.require_auth();
+        let (pid, paid) = check_order(&env, intent_id, &i, &Vec::from_array(&env, [p]), (i.fiat_due + 1) / 2);
+        let part = (i.amount * paid / i.fiat_due).min(i.amount);
+        if part <= 0 {
+            panic_with_error!(&env, Error::AmountTooLow);
+        }
+        let mut o: Offer = load(&env, &Key::Offer(i.offer_id));
+        o.locked -= i.amount - part;
+        o.available += i.amount - part;
+        save(&env, &Key::Offer(i.offer_id), &o);
+        i.fee = i.fee * part / i.amount;
+        i.amount = part;
+        i.fiat_due = i.fiat_due.min(paid);
+        save_receipt(&env, intent_id, &i, &pid);
+        settle(&env, intent_id, &i, pid, false);
+    }
+
+    /// Admin: how to read a rail's claim that a payment was reversed. It can only mark orders that
+    /// this rail already settled; it releases nothing from escrow.
+    pub fn set_reversal(env: Env, name: Symbol, spec: ProviderSpec) {
+        cfg(&env).admin.require_auth();
+        save(&env, &Key::ReversalSpec(name), &spec);
+    }
+
+    /// The payment that settled an order was clawed back afterwards (a chargeback). The claim is
+    /// made like a payment claim, with `reversal:<order>` as its message, and must name the same
+    /// payment. The buyer cannot open orders until they repay, and the insurance pool pays the
+    /// seller up to what the seller's own sales put in, so a colluding pair gains nothing.
+    pub fn prove_reversal(env: Env, intent_id: u64, p: Proof) {
+        let rk = Key::Receipt(intent_id);
+        let r: Receipt = load(&env, &rk);
+        if env.ledger().timestamp() > r.at + REVERSAL_WINDOW {
             panic_with_error!(&env, Error::IntentExpired);
         }
-        let o: Offer = load(&env, &Key::Offer(i.offer_id));
-        // the buyer generated this claim for this intent: copying it from the mempool
-        // into another intent fails here
+        let spec: ProviderSpec = load(&env, &Key::ReversalSpec(r.provider.clone()));
+        let p = verify_claims(&env, &Vec::from_array(&env, [p]), &spec.attestors, spec.threshold);
+        let mut buf = [0u8; proof::MAX_FIELD];
+        let ctx = copy(&env, &p.context, &mut buf);
+        if Bytes::from_slice(&env, field(&env, ctx, b"providerHash")) != spec.provider_hash {
+            panic_with_error!(&env, Error::WrongProvider);
+        }
+        let mut msg = [0u8; 29];
+        msg[..9].copy_from_slice(b"reversal:");
         let mut idb = [0u8; 20];
         let n = proof::write_u64(intent_id, &mut idb);
-        let pid = check_payment(&env, &p, &o.spec, &idb[..n], &o.payee_hash, &o.currency, i.fiat_due, i.created);
-        settle(&env, intent_id, &i, pid, true);
+        msg[9..9 + n].copy_from_slice(&idb[..n]);
+        if field(&env, ctx, b"contextMessage") != &msg[..9 + n] || Bytes::from_slice(&env, param(&env, ctx, &spec.payment_id_key)) != r.payment_id {
+            panic_with_error!(&env, Error::WrongIntent);
+        }
+        env.storage().persistent().remove(&rk);
+        save(&env, &Key::Reversal(intent_id), &r);
+        let bk = Key::Buyer(r.buyer.clone());
+        let mut b: Reputation = env.storage().persistent().get(&bk).unwrap_or_default();
+        b.lost += 1;
+        save(&env, &bk, &b);
+        let ck = Key::Covered(r.seller.clone());
+        let covered: i128 = env.storage().persistent().get(&ck).unwrap_or(0);
+        let pool: i128 = env.storage().instance().get(&Key::Insurance).unwrap_or(0);
+        let paid = r.amount.min(pool).min(covered);
+        if paid > 0 {
+            save(&env, &ck, &(covered - paid));
+            env.storage().instance().set(&Key::Insurance, &(pool - paid));
+            token::Client::new(&env, &cfg(&env).usdc).transfer(&env.current_contract_address(), &r.seller, &paid);
+            InsurancePaid { to: r.seller.clone(), amount: paid }.publish(&env);
+        }
+        ReversalProven { intent_id, seller: r.seller, buyer: r.buyer, paid }.publish(&env);
+    }
+
+    /// Makes the seller of a reversed order whole, which lets its buyer trade again.
+    pub fn repay_reversal(env: Env, by: Address, intent_id: u64) {
+        by.require_auth();
+        let k = Key::Reversal(intent_id);
+        let r: Receipt = load(&env, &k);
+        env.storage().persistent().remove(&k);
+        let bk = Key::Buyer(r.buyer.clone());
+        let mut b: Reputation = load(&env, &bk);
+        b.lost = b.lost.saturating_sub(1);
+        save(&env, &bk, &b);
+        token::Client::new(&env, &cfg(&env).usdc).transfer(&by, &r.seller, &r.amount);
+        ReversalRepaid { intent_id, by, amount: r.amount }.publish(&env);
     }
 
     /// The seller registers the bank-transfer terms of a Trustless Work escrow they funded.
@@ -2048,15 +2297,7 @@ impl Ramp {
     /// release another.
     pub fn register_escrow(env: Env, seller: Address, escrow: Address, provider: Symbol, payee_hash: BytesN<32>, currency: Symbol, fiat_due: i128) {
         seller.require_auth();
-        let k = Key::Escrow(seller, escrow);
-        if env.storage().persistent().has(&k) {
-            panic_with_error!(&env, Error::EscrowExists);
-        }
-        if fiat_due <= 0 {
-            panic_with_error!(&env, Error::BadAmount);
-        }
-        let spec: ProviderSpec = load(&env, &Key::Provider(provider));
-        save(&env, &k, &EscrowTerms { spec, payee_hash, currency, fiat_due, created: env.ledger().timestamp(), paid: None });
+        register_terms(&env, &Key::Escrow(seller, escrow), provider, payee_hash, currency, fiat_due);
     }
 
     /// Checks a bank-transfer claim against a registered escrow's terms, exactly as `fulfill`
@@ -2067,15 +2308,7 @@ impl Ramp {
         if t.paid.is_some() {
             panic_with_error!(&env, Error::EscrowPaid);
         }
-        // the claim names "<escrow>:<seller>": terms someone else registers for the same escrow
-        // cannot consume (and burn the nullifier of) the buyer's proof for the real seller's terms
-        let (e, s) = (escrow.to_string(), seller.to_string());
-        let (el, sl) = (e.len() as usize, s.len() as usize);
-        let mut idb = [0u8; 113];
-        e.copy_into_slice(&mut idb[..el]);
-        idb[el] = b':';
-        s.copy_into_slice(&mut idb[el + 1..el + 1 + sl]);
-        let pid = check_payment(&env, &p, &t.spec, &idb[..el + 1 + sl], &t.payee_hash, &t.currency, t.fiat_due, t.created);
+        let (pid, _) = check_payment(&env, &Vec::from_array(&env, [p]), &t.spec, escrow_context(&escrow, &seller, None, &mut [0u8; 134]), &t.payee_hash, &t.currency, t.fiat_due, t.created);
         t.paid = Some(pid.clone());
         save(&env, &k, &t);
         EscrowProven { escrow, seller, payment_id: pid }.publish(&env);
@@ -2101,29 +2334,50 @@ impl Ramp {
         if e.roles.dispute_resolver != me || !e.flags.disputed || e.flags.resolved {
             panic_with_error!(&env, Error::NotDisputed);
         }
-        let mut eid = [0u8; 63];
-        eid[..7].copy_from_slice(b"titian:");
-        seller.to_string().copy_into_slice(&mut eid[7..]);
-        if e.engagement_id != String::from_bytes(&env, &eid) {
-            panic_with_error!(&env, Error::NotParty);
-        }
-        let c = cfg(&env);
-        if e.trustline.address != c.usdc {
-            panic_with_error!(&env, Error::WrongCurrency);
-        }
-        let to = if t.paid.is_some() {
-            e.roles.receiver
-        } else if env.ledger().timestamp() >= t.created + ESCROW_REFUND_AFTER {
-            seller
-        } else {
-            panic_with_error!(&env, Error::IntentNotExpired)
-        };
-        let amount = token::Client::new(&env, &c.usdc).balance(&escrow);
-        let platform: Address = env.storage().instance().get(&Key::TwPlatform).unwrap_or_else(|| panic_with_error!(&env, Error::NotFound));
+        let to = escrow_goes_to(&env, &t, seller, e.roles.receiver, &e.engagement_id, &e.trustline.address);
+        let amount = token::Client::new(&env, &cfg(&env).usdc).balance(&escrow);
         let mut d = Map::new(&env);
         d.set(to.clone(), amount);
-        tw.resolve_dispute(&me, &platform, &d);
+        tw.resolve_dispute(&me, &tw_platform(&env), &d);
         EscrowResolved { escrow, to, amount }.publish(&env);
+    }
+
+    /// `register_escrow` for one milestone of a Trustless Work multi-release escrow: a large order
+    /// paid in tranches, each with its own bank transfer and its own proof.
+    #[allow(clippy::too_many_arguments)]
+    pub fn register_milestone(env: Env, seller: Address, escrow: Address, index: u32, provider: Symbol, payee_hash: BytesN<32>, currency: Symbol, fiat_due: i128) {
+        seller.require_auth();
+        register_terms(&env, &Key::Milestone(seller, escrow, index), provider, payee_hash, currency, fiat_due);
+    }
+
+    /// Records the bank transfer that pays one milestone; the claim names `<escrow>:<seller>:<index>`.
+    pub fn prove_milestone(env: Env, seller: Address, escrow: Address, index: u32, p: Proof) {
+        let k = Key::Milestone(seller.clone(), escrow.clone(), index);
+        let mut t: EscrowTerms = load(&env, &k);
+        if t.paid.is_some() {
+            panic_with_error!(&env, Error::EscrowPaid);
+        }
+        let (pid, _) = check_payment(&env, &Vec::from_array(&env, [p]), &t.spec, escrow_context(&escrow, &seller, Some(index), &mut [0u8; 134]), &t.payee_hash, &t.currency, t.fiat_due, t.created);
+        t.paid = Some(pid.clone());
+        save(&env, &k, &t);
+        MilestoneProven { escrow, index, seller, payment_id: pid }.publish(&env);
+    }
+
+    /// `resolve_escrow` for one frozen milestone.
+    pub fn resolve_milestone(env: Env, seller: Address, escrow: Address, index: u32) {
+        let t: EscrowTerms = load(&env, &Key::Milestone(seller.clone(), escrow.clone(), index));
+        let tw = TwMultiClient::new(&env, &escrow);
+        let e = tw.get_escrow();
+        let me = env.current_contract_address();
+        let m = e.milestones.get(index).unwrap_or_else(|| panic_with_error!(&env, Error::NotFound));
+        if e.roles.dispute_resolver != me || !m.flags.disputed || m.flags.resolved {
+            panic_with_error!(&env, Error::NotDisputed);
+        }
+        let to = escrow_goes_to(&env, &t, seller, m.receiver, &e.engagement_id, &e.trustline.address);
+        let mut d = Map::new(&env);
+        d.set(to.clone(), m.amount);
+        tw.resolve_milestone_dispute(&me, &index, &tw_platform(&env), &d);
+        EscrowResolved { escrow, to, amount: m.amount }.publish(&env);
     }
 
     // ---- views ----
@@ -2159,9 +2413,20 @@ impl Ramp {
     pub fn intent_count(env: Env) -> u64 {
         env.storage().instance().get(&Key::NextIntent).unwrap_or(0)
     }
-    /// Most USDC `recipient` can reserve right now.
-    pub fn buyer_limit(env: Env, recipient: Address) -> i128 {
-        buyer_limit(&env, &cfg(&env), &recipient)
+    /// Most USDC `recipient` can reserve on the rail `provider` right now.
+    pub fn rail_limit(env: Env, recipient: Address, provider: Symbol) -> i128 {
+        rail_limit(&env, &cfg(&env), &recipient, &provider)
+    }
+    /// The payment a settled order was released for, while its reversal can still be proven.
+    pub fn receipt(env: Env, intent_id: u64) -> Option<Receipt> {
+        env.storage().persistent().get(&Key::Receipt(intent_id))
+    }
+    /// A settled order whose payment was proven reversed and is not repaid.
+    pub fn reversal(env: Env, intent_id: u64) -> Option<Receipt> {
+        env.storage().persistent().get(&Key::Reversal(intent_id))
+    }
+    pub fn milestone(env: Env, seller: Address, escrow: Address, index: u32) -> Option<EscrowTerms> {
+        env.storage().persistent().get(&Key::Milestone(seller, escrow, index))
     }
     pub fn buyer_stats(env: Env, recipient: Address) -> Reputation {
         env.storage().persistent().get(&Key::Buyer(recipient)).unwrap_or_default()

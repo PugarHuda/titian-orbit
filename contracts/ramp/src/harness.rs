@@ -1,4 +1,4 @@
-//! Random actions over the v1.5 surface, oracle mocks included, with the escrow's invariants
+//! Random actions over the contract's surface, oracle mocks included, with the escrow's invariants
 //! checked after every step. `cargo test` plays it from seeded bytes (test.rs); `fuzz/` plays it
 //! from libFuzzer. Also holds the mock oracles and the Reclaim claim signer the tests share.
 extern crate std;
@@ -157,7 +157,11 @@ const MAX_STEPS: usize = 200;
 pub enum Action {
     Offer { amount: u8, premium: Option<i8> },
     Signal { buyer: u8, offer: u8, amount: u8, onward: bool },
-    Fulfill { intent: u8 },
+    /// `short`: the payment is this many 256ths below what is due, and settles in part.
+    Fulfill { intent: u8, short: u8 },
+    /// The seller proves the payment behind a settled order was reversed; or the buyer repays it.
+    Reverse { order: u8 },
+    Repay { order: u8 },
     Release { intent: u8 },
     Dispute { intent: u8 },
     Vote { intent: u8, juror: u8, to_buyer: bool },
@@ -200,6 +204,9 @@ pub struct World {
     pub oracle_refusals: u32,
     /// Settlements paid to the muxed destination.
     pub muxed_payouts: u32,
+    /// Orders settled in part, and payments proven reversed.
+    pub partials: u32,
+    pub reversals: u32,
 }
 
 impl World {
@@ -218,6 +225,7 @@ impl World {
         let ramp = RampClient::new(&env, &id);
         let sk = SigningKey::from_slice(&[7u8; 32]).unwrap();
         ramp.set_provider(&Symbol::new(&env, "wise"), &spec(&env, &[&sk], 1));
+        ramp.set_reversal(&Symbol::new(&env, "wise"), &spec(&env, &[&sk], 1));
         let buyers: StdVec<Address> = (0..6).map(|_| Address::generate(&env)).collect();
         let jurors: StdVec<Address> = (0..4).map(|_| Address::generate(&env)).collect();
         let vault = Address::generate(&env);
@@ -232,7 +240,7 @@ impl World {
         let usdc = token::Client::new(&env, &sac.address());
         let mut w = World {
             env, ramp, usdc, fx, cex, rs, sk, seller, buyers, jurors, vault, holders,
-            minted: 104_000 * USDC_UNIT, open: StdVec::new(), pid: 0, guards_on: false, oracle_refusals: 0, muxed_payouts: 0,
+            minted: 104_000 * USDC_UNIT, open: StdVec::new(), pid: 0, guards_on: false, oracle_refusals: 0, muxed_payouts: 0, partials: 0, reversals: 0,
         };
         w.refresh();
         w.set_guards(true);
@@ -321,6 +329,7 @@ impl World {
                 let eur = r.offer(&o).currency == self.sym("EUR");
                 match r.try_signal_intent(b, b, &o, &a, &None, &onward) {
                     Ok(Ok(i)) => {
+                        assert_eq!(r.buyer_stats(b).lost, 0, "a buyer with an unrepaid reversal reserved");
                         // the invariant the guard exists for: no order is priced off a stale,
                         // divergent or depegged oracle
                         assert!(!eur || self.eur_priced(), "an EUR order was reserved while the oracle check should refuse it");
@@ -332,21 +341,48 @@ impl World {
                     _ => {}
                 }
             }
-            Action::Fulfill { intent } => {
+            Action::Fulfill { intent, short } => {
                 let Some(i) = self.intent(intent) else { return };
                 let Ok(Ok(it)) = r.try_intent(&i) else { return };
                 if r.offer(&it.offer_id).currency != self.sym("EUR") {
                     return;
                 }
                 self.pid += 1;
-                let due = format!("{}.{:02}", it.fiat_due / 100, it.fiat_due % 100);
+                // three in four pay in full
+                let short = if short % 4 == 0 { short as i128 } else { 0 };
+                let paid = it.fiat_due - it.fiat_due * short / 256;
+                let due = format!("{}.{:02}", paid / 100, paid % 100);
                 let ctx = context(i, &due, "seller-wise-42", "EUR", &format!("p{}", self.pid), it.created * 1000);
                 let muxed = r.payout(&i).is_some() && it.onward.is_empty();
                 let before = self.usdc.balance(&self.vault);
-                if r.try_fulfill(&i, &sign(e, &self.sk, &ctx, it.created as u32)).is_ok() && muxed {
+                let p = sign(e, &self.sk, &ctx, it.created as u32);
+                let ok = if paid < it.fiat_due {
+                    assert!(r.try_fulfill(&i, &p).is_err(), "an underpaid order was released in full");
+                    r.try_fulfill_partial(&i, &p).is_ok()
+                } else {
+                    r.try_fulfill(&i, &p).is_ok()
+                };
+                self.partials += (ok && paid < it.fiat_due) as u32;
+                if ok && muxed {
                     // a muxed payout lands on the destination's base address, less the fee
-                    assert_eq!(self.usdc.balance(&self.vault) - before, it.amount - it.fee);
+                    let part = it.amount * paid / it.fiat_due;
+                    assert_eq!(self.usdc.balance(&self.vault) - before, part - it.fee * part / it.amount);
                     self.muxed_payouts += 1;
+                }
+            }
+            Action::Reverse { order } => {
+                let i = order as u64 % r.intent_count().max(1);
+                let Some(rc) = r.receipt(&i) else { return };
+                let mut pid = [0u8; 16];
+                let n = rc.payment_id.len() as usize;
+                rc.payment_id.copy_into_slice(&mut pid[..n]);
+                let ctx = context(i, "0", "seller-wise-42", "EUR", std::str::from_utf8(&pid[..n]).unwrap(), 0).replace(r#""contextMessage":""#, r#""contextMessage":"reversal:"#);
+                self.reversals += r.try_prove_reversal(&i, &sign(e, &self.sk, &ctx, self.now() as u32)).is_ok() as u32;
+            }
+            Action::Repay { order } => {
+                let i = order as u64 % r.intent_count().max(1);
+                if let Some(rc) = r.reversal(&i) {
+                    let _ = r.try_repay_reversal(&rc.buyer, &i);
                 }
             }
             Action::Release { intent } => {
