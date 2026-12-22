@@ -33,7 +33,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - run: npm i --no-save --ignore-scripts playwright@1.66.1 && npx playwright install --with-deps chromium
-      - name: "/buy, clicked through in a browser: an order on a phone screen, and a bank transfer that pays a PIX code"
+      - name: "/buy, clicked through in a browser: an order on a phone screen, a pay-my-QR link paid by bank transfer, and a forged claim refused on /bounty"
         run: node scripts/ui-buy.mjs https://titian-orbit.vercel.app
       - if: failure()
         uses: actions/upload-artifact@v4
@@ -72,7 +72,7 @@ jobs:
         run: node scripts/seq-race.ts
       - name: Every page renders its heading (a server error leaves a 200 with an empty body)
         run: |
-          for p in / /buy /sell /cashout /withdraw /disputes /verify /receipts /stats /wallets /judge; do
+          for p in / /buy /sell /cashout /withdraw /disputes /verify /receipts /stats /wallets /judge /request /bounty; do
             curl -fsS "https://titian-orbit.vercel.app$p" | grep -q '<h1' || { echo "$p is empty"; exit 1; }
           done
           curl -fsS https://titian-orbit.vercel.app/api/receipts > /dev/null

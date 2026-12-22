@@ -15,6 +15,9 @@ export const sep7Pay = (q: { to: string; usdc: string; memo: string }) =>
   `web+stellar:pay?destination=${q.to}&amount=${q.usdc}&asset_code=USDC&asset_issuer=${USDC_ISSUER}&memo=${encodeURIComponent(q.memo)}&memo_type=MEMO_TEXT&network_passphrase=${encodeURIComponent(PASSPHRASE)}&msg=${encodeURIComponent(`Titian cash-out ${q.memo}`)}`;
 /** Reflector's CEX/DEX crypto feed (USD, 14 decimals): the XLM price that bounds XLM-paid cash-outs. */
 export const REFLECTOR_CEX = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
+/** The standing challenge on /bounty: an offer on the PayPal rail whose payee is at a reserved TLD, so nobody can be paid
+ *  there and no honest proof exists. Kept out of the order book (`listOffers`). Seeded by scripts/seed.mjs. */
+export const BOUNTY = { offer: Number(process.env.NEXT_PUBLIC_BOUNTY_OFFER || 17), prize: 5, payee: "nobody@titian-bounty.invalid" };
 export const EXPERT = "https://stellar.expert/explorer/testnet";
 
 export const USDC_UNIT = 10_000_000n;

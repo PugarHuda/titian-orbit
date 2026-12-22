@@ -1,18 +1,18 @@
 "use client";
 
 import { connectWallet, signIn, signWith } from "@/lib/wallet";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { TamperPanel } from "./TamperPanel";
 import { ReceiptHash } from "./ReceiptHash";
 import { EscrowPanel } from "./EscrowPanel";
 import { Steps } from "./Bridge";
 import { useT } from "./Lang";
-import { EXPERT, HORIZON_URL, PASSPHRASE } from "@/lib/config";
+import { EXPERT } from "@/lib/config";
 import { CctpRoute, CctpStatus, PayoutRoute, signEntries } from "./CctpRoute";
-import { QrFields, QrPayout, type QrQuote, routeToQr } from "./BankQr";
-import { payQr } from "@/lib/payQr";
+import { QR_COUNTRIES, QrFields, QrPayout, type QrQuote, routeToQr } from "./BankQr";
+import { askOf, payQr, readQr } from "@/lib/payQr";
 import { useNow } from "@/lib/useNow";
-import { submitTx } from "@/lib/submit";
+import { sponsored, testWallet } from "@/lib/testwallet";
 
 type OfferRow = {
   id: number; seller: string; currency: string; price: number; fair: number | null; provider: string; rail: string; available: number;
@@ -64,6 +64,7 @@ function PayQr({ currency, payee, amount, order }: { currency: string; payee: st
 }
 
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+const onHash = (f: () => void) => { addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); };
 const usdc = (stroops: string | number) => Number(stroops) / 1e7;
 
 async function post<T>(url: string, data: unknown): Promise<T> {
@@ -122,7 +123,10 @@ export function BuyFlow({
   const [refused, setRefused] = useState<Record<string, string | null>>({});
   const [cctp, setCctp] = useState<number | null>(null); // CCTP destination chain chosen for this order
   // bank -> QR: the released USDC pays a local QR code
-  const [toQr, setToQr] = useState(false);
+  const hash = useSyncExternalStore(onHash, () => location.hash, () => "");
+  const ask = useMemo(() => (token ? null : askOf(hash)), [hash, token]); // someone's "pay my QR" link
+  const [toQrPick, setToQr] = useState<boolean | null>(null);
+  const toQr = toQrPick ?? !!ask;
   const [qrQuote, setQrQuote] = useState<QrQuote | null>(null);
   const [qrMemo, setQrMemo] = useState(""); // set once this order is routed to the QR
   const [muxTo, setMuxTo] = useState(""); // an exchange deposit (M…) this order pays instead
@@ -198,22 +202,6 @@ export function BuyFlow({
     setMaking(false);
   }
 
-  /** Asks the anchor to pay the reserves for `account` (and create it if needed), then adds
-   *  the account's own signature and submits. The buyer needs no XLM at all. */
-  async function sponsored(account: string, sign: (xdr: string) => Promise<string>) {
-    const { Horizon, TransactionBuilder } = await import("@stellar/stellar-sdk");
-    // two visitors can be given the same channel account's sequence number: one of them is refused and asks again
-    for (let tries = 0; ; tries++) {
-      const { xdr } = await post<{ xdr: string }>("/api/sponsor", { account });
-      try {
-        return void await submitTx(new Horizon.Server(HORIZON_URL), TransactionBuilder.fromXDR(await sign(xdr), PASSPHRASE));
-      } catch (e) {
-        if (tries >= 3) throw e;
-        await new Promise((r) => setTimeout(r, 1000 + Math.random() * 3000));
-      }
-    }
-  }
-
   async function sponsorWallet() {
     setMaking(true); setErr("");
     try {
@@ -228,20 +216,10 @@ export function BuyFlow({
   async function makeTestWallet() {
     setMaking(true); setErr("");
     try {
-      const { Keypair, TransactionBuilder } = await import("@stellar/stellar-sdk");
-      const kp = Keypair.random();
-      await sponsored(kp.publicKey(), async (xdr) => {
-        const t = TransactionBuilder.fromXDR(xdr, PASSPHRASE);
-        t.sign(kp);
-        return t.toXDR();
-      });
-      setSession(await signIn(kp.publicKey(), async (xdr) => {
-        const c = TransactionBuilder.fromXDR(xdr, PASSPHRASE);
-        c.sign(kp);
-        return c.toXDR();
-      }));
-      setAccount(kp.publicKey());
-      setTestSecret(kp.secret());
+      const w = await testWallet();
+      setSession(w.session);
+      setAccount(w.account);
+      setTestSecret(w.secret);
     } catch (e) { setErr(`Could not create a test wallet: ${(e as Error).message}`); }
     setMaking(false);
   }
@@ -370,6 +348,12 @@ export function BuyFlow({
         <div className="wallet-body">
           {step === 0 && (
             <>
+              {ask && toQr && (
+                <p className="okmsg" role="status">
+                  {t("Someone asks you to pay {w} from your bank.", { w: `${readQr(ask.qr)?.name || t("a sample code")}${ask.amount || readQr(ask.qr)?.amount ? ` (${ask.amount || readQr(ask.qr)?.amount} ${QR_COUNTRIES.find((c) => c[0] === ask.country)![2]})` : ""}` })}{" "}
+                  {t("Only pay if you know who sent you this link: a paid code cannot be taken back.")}
+                </p>
+              )}
               <div className="amount-box">
                 <div className="top-line">
                   <label htmlFor="amt" className="sr-only" style={{ position: "absolute", left: -9999 }}>USDC to buy</label>
@@ -482,7 +466,7 @@ export function BuyFlow({
               )}
 
               {toQr && (
-                <QrFields session={session} quote={qrQuote} onQuote={(q) => {
+                <QrFields key={hash} ask={ask} session={session} quote={qrQuote} onQuote={(q) => {
                   setQrQuote(q);
                   // enough that what is left after the fee covers the QR
                   if (q) setAmount(String(Math.max(1, offer?.min ?? 1, Math.ceil((Number(q.usdc) / (1 - feeBps / 10_000)) * 100 + 1e-6) / 100)));

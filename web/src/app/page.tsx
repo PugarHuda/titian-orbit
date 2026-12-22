@@ -101,7 +101,8 @@ export default function Home() {
                 This is the record your payment app produces, as the escrow sees it. Each highlighted field must match the
                 order before a single unit of USDC moves. The seller&apos;s account is stored only as a hash.
               </p>
-              <Link href="/buy" className="btn" suppressHydrationWarning data-i18n="">Try a purchase</Link>
+              <Link href="/buy" className="btn" suppressHydrationWarning data-i18n="">Try a purchase</Link>{" "}
+              <Link href="/bounty" className="btn ghost" suppressHydrationWarning data-i18n="">Break it: fake a payment, keep the USDC</Link>
             </div>
           </div>
           <div className="slate">
@@ -134,7 +135,8 @@ export default function Home() {
               your name. The next buyer in Brazil pays your family by Pix to get it. Two footbridges, no licensed company in the middle,
               and the escrow holds the money the whole way.
             </p>
-            <Link href="/buy" className="btn" suppressHydrationWarning data-i18n="">Send to someone&apos;s bank</Link>
+            <Link href="/buy" className="btn" suppressHydrationWarning data-i18n="">Send to someone&apos;s bank</Link>{" "}
+            <Link href="/request" className="btn ghost" suppressHydrationWarning data-i18n="">Get your own QR paid from abroad</Link>
           </div>
           <div className="slate">
             <ol className="steps-list">

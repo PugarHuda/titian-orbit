@@ -42,5 +42,30 @@ export function payQr(currency: string, payee: string, amount: string, order: nu
   return null;
 }
 
+/** Reads an EMV payment QR (PIX, QRIS, VietQR, QR Ph, PromptPay); null if its checksum does not match. */
+export function readQr(text: string): { country: string; name: string; amount: string } | null {
+  const s = text.trim();
+  if (!/^0002.*6304[0-9A-F]{4}$/is.test(s) || crc16(s.slice(0, -4)) !== s.slice(-4).toUpperCase()) return null;
+  const f: Record<string, string> = {};
+  for (let k = 0; k + 4 <= s.length;) {
+    const n = Number(s.slice(k + 2, k + 4));
+    if (!Number.isInteger(n)) return null;
+    f[s.slice(k, k + 2)] = s.slice(k + 4, k + 4 + n);
+    k += 4 + n;
+  }
+  return { country: f["58"] ?? "", name: f["59"] ?? "", amount: f["54"] ?? "" };
+}
+
+/** "Pay my QR" links: the request sits in the #fragment, which a browser does not send to the server. */
+export type Ask = { country: string; qr: string; amount: string };
+export const askLink = (origin: string, a: Ask) => `${origin}/buy#${new URLSearchParams({ pay: a.country, ...(a.qr ? { qr: a.qr } : {}), ...(a.amount ? { amount: a.amount } : {}) })}`;
+export function askOf(hash: string): Ask | null {
+  const p = new URLSearchParams(hash.replace(/^#/, ""));
+  const country = p.get("pay") ?? "", qr = p.get("qr") ?? "", amount = p.get("amount") ?? "";
+  // anyone can write a link: only a known country, a code whose checksum holds, and a plain number get through
+  if (!["BR", "VN", "ID", "PH", "TH"].includes(country) || (qr && !readQr(qr)) || (amount && !/^\d{1,9}(\.\d{1,2})?$/.test(amount))) return null;
+  return { country, qr, amount };
+}
+
 // ponytail: known-answer check against the CRC-16/CCITT-FALSE test vector
 if (crc16("123456789") !== "29B1") throw new Error("payQr crc16 broken");

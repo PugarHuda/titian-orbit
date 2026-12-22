@@ -2,6 +2,7 @@
   "name": "titian-sdk",
   "version": "0.1.0",
   "description": "Let your users buy USDC on Stellar with a bank transfer (testnet)",
+  "license": "MIT",
   "type": "module",
   "exports": "./index.js",
   "files": ["index.js", "README.md"],

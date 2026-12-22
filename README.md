@@ -60,6 +60,11 @@ below was built after it, during **Stellar Hacks: Full Orbit**:
 - **PayPal, for real.** A PayPal sandbox payment proven by Reclaim's public attestor settled order #38 on v1.5 in
   [`c3de54a8…`](https://stellar.expert/explorer/testnet/tx/c3de54a8264c810ff8a8fe9e6fed90d24128f3ab63e55c82d542e373cedbaa4b).
 
+- **Pay my QR.** [`/request`](https://titian-orbit.vercel.app/request) turns a PIX, QRIS or VietQR code into a link; whoever
+  opens it pays from their own bank, and the code gets paid.
+- **Break it and keep the money.** [`/bounty`](https://titian-orbit.vercel.app/bounty) holds 25 testnet USDC for anyone who
+  gets a false payment claim past the contract, on a rail whose signing key we do not have.
+
 Each item with its code and transactions: [docs/whats-new.md](docs/whats-new.md).
 
 ## How it works
@@ -131,7 +136,7 @@ Build, deploy and journey commands: [`AGENTS.md`](AGENTS.md) and [docs/try-it.md
 | | |
 |---|---|
 | [Try every feature](docs/try-it.md) | three-minute tour, by hand or by script |
-| [Test it for us](docs/testers.md) | ten minutes, five tasks, what to write down |
+| [Test it for us](docs/testers.md) | ten minutes, six tasks, what to write down |
 | [Who it is for](docs/users.md) | the problem, the users, the numbers behind them |
 | [How it works](docs/how-it-works.md) | contract checks, safety nets, who can do what |
 | [Stellar features used](docs/stellar-features.md) | SEPs, CAPs and partner protocols |
@@ -158,3 +163,7 @@ scripts/deploy-testnet.sh   build, test, deploy, seed
 ```
 
 Stellar testnet, December 2026.
+
+## Licence
+
+[MIT](LICENSE)

@@ -6,7 +6,7 @@ import { CONTRACT_ID, RAILS, USDC_ISSUER, fmtFiat } from "./config.ts";
 import { signDemoClaim, type ProofArg } from "./demoAttest.ts";
 import { keyClient, readClient } from "./ramp.ts";
 import { payeeHash } from "./seal.ts";
-import { engagementOf, escrowState, parseTerms, releaseEscrow } from "./tw.ts";
+import { engagementOf, escrowState, parseTerms, releaseEscrow, releaseMilestone } from "./tw.ts";
 
 type Terms = { payee_hash: Buffer; currency: string; fiat_due: bigint; spec: { provider_hash: Buffer } };
 type Roles = { approver?: string; serviceProvider?: string; platformAddress?: string; releaseSigner?: string; disputeResolver?: string; receiver?: string };
@@ -90,6 +90,25 @@ export async function settleEscrow(escrow: string, o: { receiver?: string; proof
   if (st.flags?.disputed) return { escrow, proveTx, resolveTx: await resolveByContract(seller, escrow) };
   const rel = await releaseEscrow(escrow, anchor, `Titian verified the bank transfer on-chain${proveTx ? `: tx ${proveTx}` : ""}`);
   return { escrow, proveTx, ...rel };
+}
+
+/** One tranche of a demo seller's multi-release escrow: the contract checks its own transfer
+ *  (`prove_milestone`), then the anchor releases that tranche and no other. */
+export async function settleMilestone(escrow: string, index: number, receiver: string) {
+  const anchor = anchorKeypair(), seller = demoSellerKey();
+  const st = await escrowState(escrow) as (TwState & { milestones?: { receiver?: string; description?: string; flags?: { released?: boolean } }[] }) | null;
+  const m = st?.milestones?.[index];
+  if (!st || !m || st.signer !== seller || st.roles?.releaseSigner !== anchor.publicKey() || m.receiver !== receiver) throw new Error("not a tranche Titian can release for you");
+  if (m.flags?.released) throw new Error("this tranche is already released");
+  const terms = (await (await readClient()).milestone({ seller, escrow, index })).result as (Terms & { paid?: Buffer }) | null;
+  const d = parseTerms(m.description ?? "");
+  if (!terms || !d || d.fiat !== fmtFiat(terms.fiat_due) || d.currency !== terms.currency) throw new Error("this tranche's terms on Trustless Work and on Titian do not match: do not pay it");
+  let proveTx: string | undefined;
+  if (!terms.paid) {
+    const p = await signDemoClaim({ intentId: 0, contextMessage: `${escrowContext(escrow, seller)}:${index}`, amount: d.fiat, currency: d.currency, recipient: d.payee });
+    proveTx = (await (await (await keyClient(process.env.ANCHOR_SECRET!)).prove_milestone({ seller, escrow, index, p })).signAndSend()).sendTransactionResponse?.hash;
+  }
+  return { escrow, proveTx, ...(await releaseMilestone(escrow, index, anchor, `Titian verified this tranche's bank transfer on-chain${proveTx ? `: tx ${proveTx}` : ""}`)) };
 }
 
 /** Asks the Titian contract to settle a disputed escrow by its rule. Permissionless; the anchor pays the fee. */

@@ -10,7 +10,7 @@ type Check = { ok: boolean; text: string };
 
 /** Accepts the shapes in circulation: Titian's saved proofs ({claim, signature}), the flat test
  *  fixtures, and the Reclaim SDK's ({claimData, signatures}). */
-function parse(raw: string): { claim: Claim; signatures: string[] } {
+export function parse(raw: string): { claim: Claim; signatures: string[] } {
   const j = JSON.parse(raw);
   const claim = j.claim ?? j.claimData ?? j;
   // saved proofs keep bare hex; ethers wants 0x

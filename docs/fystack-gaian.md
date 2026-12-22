@@ -91,8 +91,13 @@ vaults, which is theirs, not the anchor's). `/cashout` checks it in the browser:
 [`/api/treasury?check=policy`](https://titian-orbit.vercel.app/api/treasury?check=policy) runs each rule through Fystack's
 `POST /policies/rules/validate`, checks that the live policy is the active one, and says whether it names today's hot
 account; live CI fails if not. (The policy names two hot accounts: this deployment's, and `GDJJB3OD…`, which the first submission's site still uses with
-the same treasury. This deployment's key changed on 2026-12-22. Until the workspace owner puts the new account into
-the live policy, Fystack refuses refills, and the anchor buys its float on the DEX with testnet XLM instead.)
+the same treasury. This deployment's key changed on 2026-12-22, and the workspace owner approved the matching policy
+change the same day.)
+
+**Pay my QR.** [`/request`](https://titian-orbit.vercel.app/request) turns a local code (pasted, scanned, or read from a
+picture) into a link. Someone abroad opens it, pays a seller from their own bank, and the escrow's USDC pays the code. The
+request is in the link's `#fragment`, so it reaches no server until the payer asks for a price, and a code whose checksum
+does not match is dropped ([`payQr.ts`](../web/src/lib/payQr.ts), test [`ask-qr.test.ts`](../web/test/ask-qr.test.ts)).
 
 **Seller vaults.** On `/sell`, a seller can open a Fystack MPC wallet of their own (created through the API, its USDC
 trustline MPC-signed) to keep USDC between sales outside a hot key. A withdrawal can only go back to the seller's own

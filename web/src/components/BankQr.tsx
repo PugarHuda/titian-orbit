@@ -5,12 +5,13 @@
 import { useEffect, useState } from "react";
 import { EXPERT } from "@/lib/config";
 import { signEntries } from "./CctpRoute";
+import type { Ask } from "@/lib/payQr";
 import { useT } from "./Lang";
 
 export type QrQuote = { memo: string; usdc: string; fiat: number; fiatCurrency: string; beneficiary?: { merchantName?: string; beneficiaryName?: string; name?: string } };
 type Paid = { status: string; payment?: string; fiat?: number; fiatCurrency?: string; reason?: string; refund?: string; pending?: boolean };
 
-const COUNTRIES = [["BR", "Brazil · PIX", "BRL"], ["VN", "Vietnam · VietQR", "VND"], ["ID", "Indonesia · QRIS", "IDR"], ["PH", "Philippines · QR Ph", "PHP"], ["TH", "Thailand · PromptPay", "THB"]] as const;
+export const QR_COUNTRIES = [["BR", "Brazil · PIX", "BRL"], ["VN", "Vietnam · VietQR", "VND"], ["ID", "Indonesia · QRIS", "IDR"], ["PH", "Philippines · QR Ph", "PHP"], ["TH", "Thailand · PromptPay", "THB"]] as const;
 
 async function call<T>(session: string, body: unknown): Promise<T> {
   const j = await fetch("/api/cashout", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${session}` }, body: JSON.stringify(body) }).then((r) => r.json());
@@ -25,14 +26,14 @@ export async function routeToQr(o: { session: string; account: string; testSecre
   await call(o.session, { ...at, step: "send", payout: await signEntries(p.payout, p.validUntil, o.account, o.testSecret) });
 }
 
-export function QrFields({ session, quote, onQuote }: { session: string; quote: QrQuote | null; onQuote: (q: QrQuote | null) => void }) {
+export function QrFields({ session, quote, onQuote, ask }: { ask?: Ask | null; session: string; quote: QrQuote | null; onQuote: (q: QrQuote | null) => void }) {
   const t = useT();
-  const [country, setCountry] = useState("BR");
-  const [qr, setQr] = useState("");
-  const [amount, setAmount] = useState("");
+  const [country, setCountry] = useState(ask?.country ?? "BR");
+  const [qr, setQr] = useState(ask?.qr ?? "");
+  const [amount, setAmount] = useState(ask?.amount ?? "");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const cur = COUNTRIES.find((c) => c[0] === country)![2];
+  const cur = QR_COUNTRIES.find((c) => c[0] === country)![2];
   const edit = <T,>(set: (v: T) => void) => (v: T) => { set(v); onQuote(null); };
 
   async function price() {
@@ -50,7 +51,7 @@ export function QrFields({ session, quote, onQuote }: { session: string; quote: 
       <div className="field">
         <label htmlFor="qr-country">{t("Country")}</label>
         <select id="qr-country" value={country} onChange={(e) => edit(setCountry)(e.target.value)}>
-          {COUNTRIES.map(([c, label]) => <option key={c} value={c}>{label}</option>)}
+          {QR_COUNTRIES.map(([c, label]) => <option key={c} value={c}>{label}</option>)}
         </select>
       </div>
       <div className="field">

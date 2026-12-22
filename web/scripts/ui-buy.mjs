@@ -8,17 +8,23 @@ import { chromium } from "playwright";
 const base = (process.argv[2] ?? "https://titian-orbit.vercel.app").replace(/\/$/, "");
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
 
-async function buy(name, viewport, toQr) {
+async function buy(name, viewport, toQr, start = "/buy") {
   const page = await (await browser.newContext({ viewport, locale: "en-US" })).newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const button = (text) => page.getByRole("button", { name: text });
   try {
-    await page.goto(`${base}/buy`);
+    await page.goto(base + start);
+    if (start !== "/buy") {
+      // "pay my QR": the link made on /request opens /buy with the code already filled in
+      await page.getByRole("button", { name: "Make the link" }).click();
+      await page.goto(await page.locator("#ask-link").getAttribute("href"));
+      await page.getByText("Someone asks you to pay").waitFor({ timeout: 30_000 });
+    }
     await button(/^Test wallet$/).click();
     await page.getByText("Test wallet ready").waitFor({ timeout: 60_000 });
     if (toQr) {
-      await button(/^Pay a QR code/).click();
+      if (start === "/buy") await button(/^Pay a QR code/).click();
       await button("Price this QR").click();
       await page.getByText(/25 BRL to .* takes [\d.]+ USDC/).waitFor({ timeout: 60_000 });
     } else await page.getByLabel("USDC to buy").fill("2");
@@ -38,5 +44,22 @@ async function buy(name, viewport, toQr) {
     process.exitCode = 1;
   }
 }
-await Promise.all([buy("phone, plain order", { width: 390, height: 844 }, false), buy("desktop, bank to QR", { width: 1280, height: 900 }, true)]);
+
+/** /bounty: a forged PayPal claim, right in every field but its signature, must come back refused. */
+async function bounty() {
+  const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "en-US" })).newPage();
+  try {
+    await page.goto(`${base}/bounty`);
+    await page.getByText(/USDC in the pot, 0 USDC won/).waitFor({ timeout: 60_000 });
+    await page.getByRole("button", { name: /^Lock \d+ USDC for me$/ }).click();
+    await page.getByRole("button", { name: "Send it to the contract" }).click({ timeout: 120_000 });
+    await page.getByText("proof not signed by a trusted attestor").waitFor({ timeout: 60_000 });
+    console.log("bounty: the forged claim was refused by the contract, the prize is still there");
+  } catch (e) {
+    await page.screenshot({ path: "ui-bounty.png", fullPage: true });
+    console.error(`bounty: ${e.message}\non the page: ${await page.locator(".err").allTextContents()}`);
+    process.exitCode = 1;
+  }
+}
+await Promise.all([bounty(), buy("phone, plain order", { width: 390, height: 844 }, false), buy("desktop, bank to QR", { width: 1280, height: 900 }, true, "/request")]);
 await browser.close();

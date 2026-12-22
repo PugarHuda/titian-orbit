@@ -1,5 +1,5 @@
 import { Address, Horizon, Keypair, Transaction, TransactionBuilder, contract, hash, nativeToScVal, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
-import { CONTRACT_ID, HORIZON_URL, PASSPHRASE, RPC_URL } from "./config.ts";
+import { BOUNTY, CONTRACT_ID, HORIZON_URL, PASSPHRASE, RPC_URL } from "./config.ts";
 import { kv } from "./http.ts";
 import { submitTx } from "./submit.ts";
 
@@ -202,7 +202,7 @@ export async function listOffers(all = false): Promise<Offer[]> {
   }
   const now = BigInt(Math.floor(Date.now() / 1000));
   const open = (o: Offer) => !o.paused && !o.closed && (o.expires === 0n || now <= o.expires);
-  return out.filter((o) => (all ? o.available > 0n || o.locked > 0n || o.bond > 0n : o.available > 0n && open(o)));
+  return out.filter((o) => (all ? o.available > 0n || o.locked > 0n || o.bond > 0n : o.available > 0n && open(o) && o.id !== BOUNTY.offer));
 }
 
 /** The refundable deposit each offer asks its buyers for, in bps (contract storage: it has no view). */

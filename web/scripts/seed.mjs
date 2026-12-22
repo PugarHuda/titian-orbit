@@ -105,6 +105,8 @@ const sellers = [
   { secret: env.SELLER_BRL_SECRET, currency: "BRL", payee: "pix:loja-da-ana@titian.demo", premium: 1.015, float: null },
   // paid in PayPal sandbox dollars to the sandbox business account, at 1.00 USD per USDC
   { secret: env.SELLER_EUR_SECRET, currency: "USD", payee: "sb-3r5va54676617@business.example.com", premium: 1, float: null, provider: "paypal", amount: 50 },
+  // the /bounty prize: a PayPal payee at a reserved TLD, which no honest payment can reach (config.ts BOUNTY)
+  { secret: env.SELLER_BRL_SECRET, currency: "USD", payee: "nobody@titian-bounty.invalid", premium: 1, float: null, provider: "paypal", amount: 25, order: 5 },
 ];
 // re-runnable: a seller who already has an offer in that currency on this contract is skipped
 const reader = await client(env.ADMIN_SECRET);
@@ -133,7 +135,7 @@ for (const s of sellers) {
   const { hash, box } = sealPayee(s.payee);
   const tx = await c.create_offer({ seller: pub, amount: BigInt(amount) * 10_000_000n, currency: s.currency, price_e7: price, provider: s.provider ?? "demo", payee_hash: hash, payee_box: box,
     // orders of 1 to 200 USDC, screened by the anchor (it co-signs every intent)
-    terms: { min_order: 10_000_000n, max_order: 200n * 10_000_000n, gate: pk(env.ANCHOR_SECRET), premium_bps: s.float } });
+    terms: { min_order: BigInt(s.order ?? 1) * 10_000_000n, max_order: BigInt(s.order ?? 200) * 10_000_000n, gate: pk(env.ANCHOR_SECRET), premium_bps: s.float } });
   const sent = await tx.signAndSend();
   if (sent.getTransactionResponse?.status !== "SUCCESS") throw new Error(`${s.currency} offer failed: ${sent.getTransactionResponse?.status} ${JSON.stringify(sent.sendTransactionResponse?.errorResult ?? "")}`);
   const result = sent.result;

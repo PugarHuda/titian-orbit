@@ -13,8 +13,8 @@
 
 - **Buyer deposits on the demo offers.** Any seller can ask for one on `/sell` since v1.6. The team's demo offers do not,
   because a first-time visitor holds no USDC to put up.
-- **Trustless Work milestones in the browser.** The contract and the client do them, and
-  [`v16-testnet.ts`](../web/scripts/v16-testnet.ts) plays two tranches; `/escrow` still opens single-release escrows only.
+- **Trustless Work tranches for a seller's own wallet.** On `/buy` the demo seller opens an escrow in two tranches; on
+  `/sell` a seller's wallet still opens single-release escrows only.
 - **A reversal recipe for PayPal.** `prove_reversal` works on the demo rail. PayPal's own page for a reversed payment has
   not been captured, so no recipe is registered, and a PayPal seller files the 30-day report instead.
 - **A daily spending limit on passkey wallets.** OpenZeppelin's policy adds a stricter rule beside the wallet's default

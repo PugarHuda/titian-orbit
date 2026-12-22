@@ -9,12 +9,12 @@
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { anchorKeypair, verifyJwt } from "@/lib/anchor";
 import { fmtFiat } from "@/lib/config";
-import { arbiterOf, consistency, railOf, resolveByContract, settleEscrow } from "@/lib/escrow";
+import { arbiterOf, consistency, railOf, resolveByContract, settleEscrow, settleMilestone } from "@/lib/escrow";
 import { fail, ipOf, isAccount, json, limited } from "@/lib/http";
 import { keyClient, listOffers, readClient, type Offer } from "@/lib/ramp";
 import { contractError, hasUsdcTrustline } from "@/lib/relay";
 import { openPayee, payeeHash } from "@/lib/seal";
-import { build, deployPayload, disputeEscrow, escrowState, fundPayload, openEscrow, payeeFromTerms, submit, termsText } from "@/lib/tw";
+import { build, deployPayload, disputeEscrow, escrowState, fundPayload, openEscrow, openMilestones, payeeFromTerms, submit, termsText } from "@/lib/tw";
 
 /** Unpaid this long, an escrow goes back to its seller (the contract enforces the same 24 hours). */
 export const maxDuration = 120;
@@ -113,6 +113,16 @@ export async function POST(req: Request) {
       const o = (await listOffers()).find((x) => x.seller === s.publicKey() && x.provider === "demo" && x.currency === "EUR");
       const payee = o && openPayee(o.payee_box, o.payee_hash);
       if (!o || !payee) return fail("the demo EUR seller has no open offer");
+      if (b.tranches) {
+        // two halves, each with its own bank transfer, proof and release
+        if (usdc < 2) return fail("two tranches need at least 2 USDC");
+        const half = usdc / 2, due = fiatFor(half, o), terms = termsText(fmtFiat(due), "EUR", payee);
+        const m = await openMilestones({ seller: s.publicKey(), sellerKey: s, buyer: t.sub, title: `Titian large order: ${usdc} USDC in two tranches`, tranches: [0, 1].map(() => ({ usdc: half, terms })), ...(await parties()) });
+        const c = await keyClient(process.env.SELLER_EUR_SECRET!);
+        const regs: (string | undefined)[] = [];
+        for (const index of [0, 1]) regs.push((await (await c.register_milestone({ seller: s.publicKey(), escrow: m.contractId, index, provider: "demo", payee_hash: o.payee_hash, currency: "EUR", fiat_due: due })).signAndSend()).sendTransactionResponse?.hash);
+        return json({ ok: true, escrow: m.contractId, seller: s.publicKey(), tranches: 2, fiatDue: fmtFiat(due), currency: "EUR", payee, txs: { ...m, registerTx: regs[0], registerTx2: regs[1] } });
+      }
       const fiatDue = fiatFor(usdc, o);
       const e = await openEscrow({
         seller: s.publicKey(), sellerKey: s, buyer: t.sub, usdc,
@@ -128,6 +138,10 @@ export async function POST(req: Request) {
     if (b.action === "prove") {
       // each prove costs the anchor up to four transactions
       if ((await limited(`twp:${t.sub}`, 10, 3600)) || (await limited(`twpi:${ipOf(req)}`, 10, 3600))) return fail("too many proofs from this account: try again later", 429);
+      if (b.index !== undefined) {
+        if (!isContract(b.escrow) || ![0, 1].includes(b.index)) return fail("pass escrow and index 0 or 1");
+        return json({ ok: true, ...(await settleMilestone(b.escrow, b.index, t.sub)) });
+      }
       return json({ ok: true, ...(await settleEscrow(String(b.escrow ?? ""), { receiver: t.sub })) });
     }
     return fail("unknown action");

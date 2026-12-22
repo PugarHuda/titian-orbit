@@ -11,6 +11,7 @@ import { ReservesCheck } from "./ReservesCheck";
 import { connectWallet, signIn, signWith } from "@/lib/wallet";
 import { CctpIn } from "./CctpIn";
 import { useT } from "./Lang";
+import { scanCamera } from "@/lib/scanQr";
 import { submitTx } from "@/lib/submit";
 
 type Quote = { to: string; memo: string; usdc: string; fiat: string; fiatCurrency: string; rate?: number; beneficiary?: Record<string, unknown> };
@@ -52,29 +53,11 @@ export function Cashout() {
   async function scan() {
     setErr("");
     try {
-      // native QR decoding (Chrome, Edge, Android); no library
-      const Detector = (window as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => { detect: (s: ImageBitmapSource) => Promise<{ rawValue: string }[]> } }).BarcodeDetector;
-      if (!Detector) throw new Error(t("This browser cannot read QR codes: paste the code text instead"));
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-      const v = document.createElement("video");
-      v.srcObject = stream; v.muted = true; v.playsInline = true;
-      await v.play();
-      const d = new Detector({ formats: ["qr_code"] });
-      setStep(t("Point the camera at the QR code…"));
-      try {
-        for (let n = 0; n < 150; n++) {
-          const [hit] = await d.detect(v);
-          if (hit?.rawValue) { setQr(hit.rawValue); return; }
-          await new Promise((x) => setTimeout(x, 200));
-        }
-        throw new Error(t("No QR code seen in 30 seconds"));
-      } finally {
-        stream.getTracks().forEach((x) => x.stop());
-        setStep("");
-      }
+      setQr(await scanCamera(() => setStep(t("Point the camera at the QR code…"))));
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      setErr(t(e instanceof Error ? e.message : String(e)));
     }
+    setStep("");
   }
 
   async function run(mode: "test" | "wallet" | "passkey") {
@@ -179,6 +162,7 @@ export function Cashout() {
     <div className="two">
       <div className="panel">
         <h2>{t("Pay a QR code with USDC")}</h2>
+        <p className="note"><a href="/request">{t("Or send a link, and someone else pays it from their bank")}</a></p>
         <div className="field">
           <label htmlFor="co-country">{t("Country")}</label>
           <select id="co-country" value={country} onChange={(e) => setCountry(e.target.value as Country)}>
