@@ -1,0 +1,16 @@
+name: claims
+# The evidence in our documents: every linked testnet transaction and contract is looked up again.
+# Its own workflow, so a slow explorer or a testnet reset does not hide what ci says about the code.
+on:
+  push: { paths: ["**.md", "web/scripts/claims.mjs", ".github/workflows/claims.yml"] }
+  schedule: [{ cron: "17 5 * * 1" }]
+  workflow_dispatch:
+jobs:
+  claims:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: node web/scripts/claims.mjs

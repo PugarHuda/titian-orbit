@@ -8,6 +8,9 @@ testnet. The **When** column says which release the evidence was made on.
 `cd web && npm ci && npm run judge` makes a new wallet and re-creates the evidence for claims 1–5 against the live
 anchor, printing a link for each step. It also runs in [`live.yml`](.github/workflows/live.yml) on a schedule.
 
+`node web/scripts/claims.mjs` (no install, about ten seconds) looks up every transaction and contract these documents link to and
+fails if one is missing or did not succeed. CI runs it weekly and on every change to a document.
+
 ## The escrow checks the payment proof itself
 
 | # | Claim | Evidence | When |
