@@ -34,6 +34,14 @@ const fresh = await stale.signAndSend({ force: true });
 assert.equal(fresh.getTransactionResponse?.status, "SUCCESS");
 console.log("soroban: stale footprint simulated again and landed", fresh.sendTransactionResponse?.hash);
 
+// a call whose simulated fee is above what a transaction's own fee field holds (429 XLM) goes out inside a fee bump
+const dear = await (await keyClient(kp.secret())).config();
+Object.assign(dear.simulation!, { minResourceFee: "4500000000" });
+const paid = await dear.signAndSend({ force: true });
+assert.equal(paid.getTransactionResponse?.status, "SUCCESS");
+assert.ok((paid.getTransactionResponse as { feeBump?: boolean }).feeBump);
+console.log("soroban: 450 XLM bid landed in a fee bump", paid.sendTransactionResponse?.hash);
+
 // classic: a payment to itself, built before the sequence moves
 const pay = new TransactionBuilder(await h.loadAccount(kp.publicKey()), { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
   .addOperation(Operation.payment({ destination: kp.publicKey(), asset: Asset.native(), amount: "1" })).setTimeout(60).build();

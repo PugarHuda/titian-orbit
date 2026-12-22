@@ -1,4 +1,4 @@
-import { Address, Horizon, Keypair, Transaction, TransactionBuilder, contract, hash, nativeToScVal, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
+import { Address, type FeeBumpTransaction, Horizon, Keypair, Transaction, TransactionBuilder, contract, hash, nativeToScVal, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { BOUNTY, CONTRACT_ID, HORIZON_URL, PASSPHRASE, RPC_URL } from "./config.ts";
 import { kv } from "./http.ts";
 import { submitTx } from "./submit.ts";
@@ -22,6 +22,12 @@ const SEND_TIMEOUT = 45;
 // Only the bid for a place in the ledger: the builder adds the resource fee of `sorobanData` by itself. Passing the signed
 // transaction's own fee counted the resource fee again on every rebuild, towards the protocol's cap of 429 XLM.
 const INCLUSION_FEE = "10000";
+// A transaction's own fee field is a uint32, 429 XLM, and testnet's storage rent took single calls past it on 2026-12-22. A
+// fee bump's fee is an int64, and the network takes a larger resource fee inside one. The SDK refuses to build such a
+// transaction, so `simulateTransaction` below caps the number it sees and `resign` puts the simulated one back.
+// ponytail: calls signed by server keys only; a browser wallet would ask its user twice, so there the SDK's error stands
+export const FEE_CAP = 4_290_000_000n;
+const bumped = new WeakMap<object, FeeBumpTransaction>();
 const send = contract.AssembledTransaction.prototype.send;
 type SignFn = (xdr: string, opts: { networkPassphrase: string }) => Promise<{ signedTxXdr: string }>;
 async function resign(t: contract.AssembledTransaction<unknown>, sign: SignFn) {
@@ -31,6 +37,15 @@ async function resign(t: contract.AssembledTransaction<unknown>, sign: SignFn) {
   t.built = b.setTimeout(SEND_TIMEOUT).build();
   const { signedTxXdr } = await sign(t.built.toXDR(), { networkPassphrase: PASSPHRASE });
   t.signed = TransactionBuilder.fromXDR(signedTxXdr, PASSPHRASE) as Transaction;
+  bumped.delete(t);
+  const real = BigInt((t.simulation as rpc.Api.SimulateTransactionSuccessResponse).minResourceFee);
+  if (real <= FEE_CAP) return;
+  const env = t.built.toEnvelope() as xdr.TransactionEnvelope & { v1: xdr.TransactionV1Envelope };
+  const ext = env.v1.tx.ext as xdr.TransactionExt & { sorobanData: xdr.SorobanTransactionData };
+  (ext.sorobanData as { resourceFee: bigint }).resourceFee = real; // read-only in the types
+  const inner = async (x: string) => TransactionBuilder.fromXDR((await sign(x, { networkPassphrase: PASSPHRASE })).signedTxXdr, PASSPHRASE);
+  const bump = TransactionBuilder.buildFeeBumpTransaction(t.signed.source, INCLUSION_FEE, (await inner(env.toXDR("base64"))) as Transaction, PASSPHRASE);
+  bumped.set(t, (await inner(bump.toXDR())) as FeeBumpTransaction);
 }
 // still not in a ledger after its time bound, or turned away because the queue already holds a
 // transaction from this account (TRY_AGAIN_LATER) or this very one (DUPLICATE)
@@ -76,7 +91,13 @@ contract.AssembledTransaction.prototype.send = async function (this: contract.As
     for (let refused = 0, failed = 0, start = Date.now(); ; ) {
       let sent: Awaited<ReturnType<typeof send>>;
       try {
-        sent = await send.call(this, watcher);
+        const own = this.signed;
+        this.signed = (bumped.get(this) as unknown as Transaction) ?? own;
+        try {
+          sent = await send.call(this, watcher);
+        } finally {
+          this.signed = own;
+        }
       } catch (e) {
         if ((refused >= 4 && Date.now() - start > 40_000) || !canResign || !(badSeq(e) || retryable(e))) throw e;
         refused++;
@@ -130,7 +151,9 @@ const simulate = rpc.Server.prototype.simulateTransaction;
 rpc.Server.prototype.simulateTransaction = async function (this: rpc.Server, ...a: Parameters<typeof simulate>) {
   for (let n = 0; ; n++) {
     try {
-      return await simulate.apply(this, a);
+      const r = await simulate.apply(this, a);
+      if (typeof window === "undefined" && "transactionData" in r && BigInt(r.minResourceFee) > FEE_CAP) r.transactionData.setResourceFee(FEE_CAP);
+      return r;
     } catch (e) {
       if (n >= 2 || !/queue full|-32004/.test(String((e as { message?: string })?.message ?? JSON.stringify(e)))) throw e;
       await new Promise((r) => setTimeout(r, 400 * 3 ** n));
