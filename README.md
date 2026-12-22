@@ -131,7 +131,7 @@ below do the same by hand.
 5. `/stats` checks live that the contract holds every USDC it owes; `/disputes` shows the jury and its appeals.
    `/verify` re-checks any Reclaim claim in your browser (hash, signature, and the rail the contract has on record):
    press **Try the real PayPal proof**.
-6. `cargo test` in `contracts/ramp` (52 tests) verifies three real Reclaim proofs. Two of them were made on 2026-12-20
+6. `cargo test` in `contracts/ramp` (56 tests) verifies three real Reclaim proofs. Two of them were made on 2026-12-20
    against Reclaim's public attestor, and one of those is a PayPal payment.
 7. **A real rail, end to end** (on contract v1.3.1, the app's until 2026-12-20; v1.4's offer #2 is the same PayPal rail): offer #2 sold USDC for PayPal (sandbox) dollars. Order #7
    was paid with a real 2.00 USD sandbox payment (`6KU7280522920972N`). Reclaim's public attestor proved it, the proof
@@ -583,7 +583,7 @@ Moved to [`docs/lessons.md`](docs/lessons.md) to keep this README short.
 `contracts/ramp` on `main` is v1.4.0, the contract the app talks to; clients are built from its on-chain spec.
 
 ```
-contracts/ramp/        Soroban escrow (Rust, soroban-sdk 30) + 52 tests
+contracts/ramp/        Soroban escrow (Rust, soroban-sdk 30) + 56 tests
   src/lib.rs           offers, intents, fulfill, panel disputes, bonds, remittances, limits, fee, Reflector band, SEP-24 status
   src/proof.rs         claim digest, JSON field reader, decimal parser (pure, no_std)
   src/test.rs          signed-claim tests incl. a real Reclaim production proof, and the escrow invariant fuzz test
