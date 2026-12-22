@@ -3,9 +3,9 @@
   "description": "The anchor key may only refill the anchor hot account, in small amounts, without approval.",
   "rules": [
     { "trigger_action": "withdrawal.create", "effect": "ALLOW", "description": "Small refills of the anchor hot account skip approval",
-      "condition": "principal.api_key_id in ['{ANCHOR_KEY}'] && withdrawal.asset_symbol == 'USDC' && withdrawal.destination_address == '{HOT}' && withdrawal.amount <= 25" },
+      "condition": "principal.api_key_id in ['{ANCHOR_KEY}'] && withdrawal.asset_symbol == 'USDC' && (withdrawal.destination_address == '{HOT}' || withdrawal.destination_address == 'GDJJB3ODY2PQ53VLL66RRZEOAXNVNYIHLEQEH5JUBCYJW6M23WAR4O6H') && withdrawal.amount <= 25" },
     { "trigger_action": "withdrawal.create", "effect": "DENY", "description": "The anchor key can never pay anyone but the anchor",
-      "condition": "principal.api_key_id in ['{ANCHOR_KEY}'] && withdrawal.destination_address != '{HOT}'" },
+      "condition": "principal.api_key_id in ['{ANCHOR_KEY}'] && withdrawal.destination_address != '{HOT}' && withdrawal.destination_address != 'GDJJB3ODY2PQ53VLL66RRZEOAXNVNYIHLEQEH5JUBCYJW6M23WAR4O6H'" },
     { "trigger_action": "withdrawal.create", "effect": "DENY", "description": "At most 200 USD leaves the treasury a day",
       "condition": "wallet.projected_outflow_24h > 200" }
   ]

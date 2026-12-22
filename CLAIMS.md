@@ -62,6 +62,8 @@ anchor, printing a link for each step. It also runs in [`live.yml`](.github/work
 | 32 | History on one rail does not raise the limit on another | test `a_rails_history_raises_the_limit_on_that_rail_only`; `/api/account?a=G…` lists each rail's limit | v1.6 |
 | 33 | A rail can require claims from several attestors, each with its own session, and a Trustless Work escrow can be proven tranche by tranche | tests `attestors_with_their_own_sessions_reach_the_threshold_together`, `each_milestone_is_paid_proven_and_resolved_on_its_own`; played with test keys in [`docs/v16-testnet.md`](docs/v16-testnet.md) | v1.6 |
 | 34 | The buy page works in a real browser, on a phone-sized screen and a desktop one | `buy-page` job in [`live.yml`](.github/workflows/live.yml), [`ui-buy.mjs`](web/scripts/ui-buy.mjs) | v1.6 |
+| 35 | USDC on Arc or Base can pay a local QR code: Circle's forwarder mints it to the anchor's payout account under an id of that quote's own | QR payment [`c82f252b…`](https://stellar.expert/explorer/testnet/tx/c82f252b287920f7a523c54d8c281aee56f85396672e079515c871a8ca79fee7) (Gaian sandbox, 25 BRL); `arc-to-qr` job in [`live.yml`](.github/workflows/live.yml) | v1.6 |
+| 36 | A QR payment whose outcome Horizon does not report is neither paid twice nor refunded while it may still land | `web/test/submit.test.ts`; [`docs/lessons.md`](docs/lessons.md) | v1.6 |
 
 ## Not claimed
 

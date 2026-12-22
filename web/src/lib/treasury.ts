@@ -439,6 +439,15 @@ async function ledgerUsdc(address: string): Promise<number> {
   return Number(a.balances.find((b) => "asset_code" in b && b.asset_code === "USDC" && b.asset_issuer === USDC_ISSUER)?.balance ?? 0);
 }
 
+type LiveRule = { effect: string; condition: string; is_enabled: boolean };
+/** Whether the rules in force let the treasury refill `hot`. Only `rules` counts: the same reply also carries a
+ *  change that still waits for approval, and reading that as live once turned this check green too early. */
+export function refillState(rules: LiveRule[] | undefined, hot: string): string {
+  const on = rules?.filter((r) => r.is_enabled && r.condition.includes("withdrawal.destination_address"));
+  if (!on?.length) return "unknown: Fystack does not show the live rules";
+  return on.some((r) => r.effect === "ALLOW") && on.every((r) => r.condition.includes(hot)) ? "allowed to this anchor's account" : "refused: the live policy names another account";
+}
+
 /** Policy as code: the rules in fystack-policy.json, checked by Fystack's own validator and
  *  compared with the live policy. CI calls it, so a rule that stops parsing fails the build. */
 export async function policyCheck() {
@@ -453,9 +462,8 @@ export async function policyCheck() {
   // the live rules must name today's hot account: after the anchor's key changed they named the old one, Fystack
   // refused every refill, and a check of the name and status alone still said "ok"
   const hot = anchorKeypair().publicKey();
-  const full = live ? await fy<unknown>("GET", `/workspaces/${ws}/policies/${live.id}`).catch(() => null) : null;
-  const text = JSON.stringify([live, full]);
-  const refills = text.includes(hot) ? "allowed to this anchor's account" : /G[A-Z2-7]{55}/.test(text) ? "refused: the live policy names another account" : "unknown: Fystack does not show the live rules";
+  const full = live ? await fy<{ rules?: LiveRule[] }>("GET", `/workspaces/${ws}/policies/${live.id}`).catch(() => null) : null;
+  const refills = refillState(full?.rules, hot);
   return { policy: POLICY.name, source: "web/src/lib/fystack-policy.json", live: live ? { status: live.status, description_matches: live.description === POLICY.description } : null, hot_account: hot, refills, rules, ok: rules.every((x) => x.valid) && live?.status === "active" && !refills.startsWith("refused") };
 }
 
