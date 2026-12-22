@@ -4,6 +4,7 @@
 // Circle's forwarder mints it on the chosen chain. The anchor relays both calls, so a wallet with no
 // XLM works too: the buyer signs only the two authorizations.
 import { useEffect, useState } from "react";
+import { useT } from "./Lang";
 import { EXPERT, PASSPHRASE } from "@/lib/config";
 
 const CHAINS = [{ domain: 6, name: "Base Sepolia", tx: "https://sepolia.basescan.org/tx/" }, { domain: 26, name: "Arc Testnet", tx: "https://testnet.arcscan.app/tx/" }];
@@ -31,6 +32,7 @@ async function post<T>(data: unknown, path = "/api/cctp"): Promise<T> {
 export function CctpRoute({ intentId, token, account, testSecret, onRouted }: {
   intentId: number; token: string; account: string; testSecret?: string; onRouted: (domain: number) => void;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [evm, setEvm] = useState("");
   const [domain, setDomain] = useState(6);
@@ -62,7 +64,7 @@ export function CctpRoute({ intentId, token, account, testSecret, onRouted }: {
   }
   return (
     <details className="card" open={open} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
-      <summary>Receive the USDC on Base instead (Circle CCTP)</summary>
+      <summary>{t("Receive the USDC on Base instead (Circle CCTP)")}</summary>
       <p className="sub">
         At settlement the escrow burns your USDC through Circle CCTP and Circle mints it to your address on the
         chain you pick. You need no gas there; Circle&apos;s forwarding fee (a few cents) comes out of the amount.
@@ -110,6 +112,7 @@ export function CctpStatus({ hash, domain }: { hash: string; domain: number }) {
 export function PayoutRoute({ intentId, token, account, testSecret, onRouted }: {
   intentId: number; token: string; account: string; testSecret?: string; onRouted: (to: string) => void;
 }) {
+  const t = useT();
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -136,7 +139,7 @@ export function PayoutRoute({ intentId, token, account, testSecret, onRouted }: 
   }
   return (
     <details className="card">
-      <summary>Send the USDC to an exchange deposit instead (M… or W… address)</summary>
+      <summary>{t("Send the USDC to an exchange deposit instead (M… or W… address)")}</summary>
       <p className="sub">
         Exchanges give each customer a muxed address: their account plus your memo id in one M… string. The escrow pays
         it directly, so the deposit is credited to you without a separate memo. A W… address does the same for a

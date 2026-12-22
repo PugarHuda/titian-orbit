@@ -47,6 +47,7 @@ const PAYEE: Record<string, { label: string; example: string }> = {
 
 /** QR a banking app can scan, for rails that have a standard one (Pix, SEPA EPC). */
 function PayQr({ currency, payee, amount, order }: { currency: string; payee: string; amount: string; order: number }) {
+  const t = useT();
   const [src, setSrc] = useState("");
   const q = payQr(currency, payee, amount, order);
   useEffect(() => {
@@ -58,7 +59,7 @@ function PayQr({ currency, payee, amount, order }: { currency: string; payee: st
     <div className="qr">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={src} alt={`${q.kind} code for ${amount} ${currency}`} width={168} height={168} />
-      <span>Scan with your banking app: {q.kind}, amount filled in.</span>
+      <span>{t("Scan with your banking app: {k}, amount filled in.", { k: q.kind })}</span>
     </div>
   );
 }
@@ -333,9 +334,9 @@ export function BuyFlow({
           <div className="who">
             <span className="av" aria-hidden="true" />
             <span>
-              {account ? "Your wallet" : "Not signed in"}
+              {account ? t("Your wallet") : t("Not signed in")}
               <br />
-              <span className="addr" title={account || undefined}>{account ? short(account) : "Sign in below to buy"}</span>
+              <span className="addr" title={account || undefined}>{account ? short(account) : t("Sign in below to buy")}</span>
             </span>
           </div>
           <Amount value={shownUsdc} unit="USDC" />
@@ -356,20 +357,20 @@ export function BuyFlow({
               )}
               <div className="amount-box">
                 <div className="top-line">
-                  <label htmlFor="amt" className="sr-only" style={{ position: "absolute", left: -9999 }}>USDC to buy</label>
+                  <label htmlFor="amt" className="sr-only" style={{ position: "absolute", left: -9999 }}>{t("USDC to buy")}</label>
                   <input id="amt" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ""))} />
                   <span className="chip"><i aria-hidden="true" />USDC</span>
                 </div>
                 <div className="meta">
-                  <span>You pay {fiat ? fiat.toFixed(2) : "–"} {offer?.currency}</span>
-                  <span>{limit !== null ? `Your limit ${limit} USDC` : "New accounts: up to 100"}</span>
+                  <span>{t("You pay {a} {c}", { a: fiat ? fiat.toFixed(2) : "–", c: offer?.currency ?? "" })}</span>
+                  <span>{limit !== null ? t("Your limit {n} USDC", { n: limit }) : t("New accounts: up to 100")}</span>
                 </div>
               </div>
               <div className="quick" role="group" aria-label="Quick amounts">
                 {[10, 25, 50].map((v) => (
                   <button key={v} type="button" aria-pressed={want === v} onClick={() => setAmount(String(v))}>{v}</button>
                 ))}
-                <button type="button" aria-pressed={want === max && max > 0} onClick={() => setAmount(String(max))}>Max</button>
+                <button type="button" aria-pressed={want === max && max > 0} onClick={() => setAmount(String(max))}>{t("Max")}</button>
               </div>
 
               <div className="mode" role="group" aria-label="Who receives">
@@ -403,31 +404,34 @@ export function BuyFlow({
                     <span>
                       <span className="name">{o.price.toFixed(4)} {o.currency}</span>
                       {/* ponytail: tiers from the on-chain record only (sales, disputes lost, volume) */}
-                      {o.demo && <span className="badge" title="The anchor's own testnet seller, topped up automatically for judge mode">demo liquidity</span>}
-                      {!o.lost && o.fills >= 20 && o.volume >= 1000 && <span className="badge gold" title="20+ sales, 1,000+ USDC sold, no dispute lost">trusted</span>}
-                      {!o.lost && o.fills >= 5 && !(o.fills >= 20 && o.volume >= 1000) && <span className="badge" title="5+ sales on-chain and no dispute lost">reliable</span>}
+                      {o.demo && <span className="badge" title="The anchor's own testnet seller, topped up automatically for judge mode">{t("demo liquidity")}</span>}
+                      {!o.lost && o.fills >= 20 && o.volume >= 1000 && <span className="badge gold" title="20+ sales, 1,000+ USDC sold, no dispute lost">{t("trusted")}</span>}
+                      {!o.lost && o.fills >= 5 && !(o.fills >= 20 && o.volume >= 1000) && <span className="badge" title="5+ sales on-chain and no dispute lost">{t("reliable")}</span>}
                       <br />
                       <span className="k">
-                        {o.expires ? "a remittance cash-out" : o.rail}, seller {short(o.seller)}, {o.fills} sale{o.fills === 1 ? "" : "s"}
-                        {o.premiumBps !== null ? `, follows the oracle ${o.premiumBps >= 0 ? "+" : ""}${o.premiumBps / 100}%` : ""}
-                        {o.fills + o.lost > 0 ? `, ${Math.round((100 * o.fills) / (o.fills + o.lost))}% completed` : ""}
-                        {o.avgMin !== null ? `, releases in ~${Math.max(1, o.avgMin)} min` : ""}
-                        {o.lost ? `, ${o.lost} dispute${o.lost === 1 ? "" : "s"} lost` : ""}
-                        {o.depositBps ? `, asks a refundable ${o.depositBps / 100}% deposit in USDC` : ""}
-                        {o.min > 1 || o.max ? `, orders ${o.min}–${o.max || "any"} USDC` : ""}
+                        {[
+                          `${o.expires ? t("a remittance cash-out") : o.rail}, ${t("seller {a}", { a: short(o.seller) })}`,
+                          t(o.fills === 1 ? "{n} sale" : "{n} sales", { n: o.fills }),
+                          o.premiumBps !== null && t("follows the oracle {p}%", { p: `${o.premiumBps >= 0 ? "+" : ""}${o.premiumBps / 100}` }),
+                          o.fills + o.lost > 0 && t("{p}% completed", { p: Math.round((100 * o.fills) / (o.fills + o.lost)) }),
+                          o.avgMin !== null && t("releases in ~{n} min", { n: Math.max(1, o.avgMin) }),
+                          o.lost && t(o.lost === 1 ? "{n} dispute lost" : "{n} disputes lost", { n: o.lost }),
+                          o.depositBps && t("asks a refundable {p}% deposit in USDC", { p: o.depositBps / 100 }),
+                          (o.min > 1 || o.max) && (o.max ? t("orders {a}–{b} USDC", { a: o.min, b: o.max }) : t("orders from {a} USDC", { a: o.min })),
+                        ].filter(Boolean).join(", ")}
                       </span>
                     </span>
                     <span className="v">
                       {o.available.toFixed(0)} USDC
                       <br />
-                      <span className="k">{o.id === best?.id ? "cheapest for this amount" : o.fair ? `${(((o.price - o.fair) / o.fair) * 100).toFixed(1)}% vs oracle` : "paused: price feeds disagree"}</span>
+                      <span className="k">{o.id === best?.id ? t("cheapest for this amount") : o.fair ? t("{p}% vs oracle", { p: (((o.price - o.fair) / o.fair) * 100).toFixed(1) }) : t("paused: price feeds disagree")}</span>
                     </span>
                   </button>
                 ))}
               </div>
               {inCur.length > 1 && (
                 <button type="button" className="linkish" onClick={() => setShowAll(!showAll)}>
-                  {showAll ? "Show only the best price" : `Compare all ${inCur.length} sellers`}
+                  {showAll ? t("Show only the best price") : t("Compare all {n} sellers", { n: inCur.length })}
                 </button>
               )}
 
@@ -486,7 +490,7 @@ export function BuyFlow({
               {session && /^C[A-Z2-7]{55}$/.test(account) && !fixedAccount && <RecoveryKey account={account} />}
               {testSecret && (
                 <p className="secret">
-                  Test wallet ready: 0 XLM, with a USDC trustline whose reserve Titian paid. Secret key, to import it elsewhere: <code>{testSecret}</code>
+                  {t("Test wallet ready: 0 XLM, with a USDC trustline whose reserve Titian paid. Secret key, to import it elsewhere:")} <code>{testSecret}</code>
                 </p>
               )}
               {needsTrust && account && !fixedAccount && (
@@ -499,7 +503,7 @@ export function BuyFlow({
                 {busy === "reserve" ? t("Reserving on-chain…") : t(toQr ? "Reserve {n} USDC for the QR" : remit ? "Reserve {n} USDC to send" : "Reserve {n} USDC", { n: want || 0 })}
               </button>
               <p className="note">
-                {(feeBps / 100).toFixed(2)}% fee, taken in USDC. The price is checked against the Reflector oracle when you reserve.
+                {t("{p}% fee, taken in USDC. The price is checked against the Reflector oracle when you reserve.", { p: (feeBps / 100).toFixed(2) })}
               </p>
               {session && !remit && <EscrowPanel token={session} />}
             </>
@@ -507,11 +511,11 @@ export function BuyFlow({
 
           {intent && (step === 1 || step === 3) && (
             <>
-              <h2>{step === 3 ? "Order in dispute" : "Pay the seller"}</h2>
-              {intent.resumed && <p className="sub">This account already had an open order, so you are continuing it.</p>}
+              <h2>{step === 3 ? t("Order in dispute") : t("Pay the seller")}</h2>
+              {intent.resumed && <p className="sub">{t("This account already had an open order, so you are continuing it.")}</p>}
               {step === 1 ? (
                 <p className="sub">
-                  The escrow holds {usdc(intent.amount)} USDC for you for <span className="timer">{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</span>
+                  {t("The escrow holds {n} USDC for you. Time left:", { n: usdc(intent.amount) })} <span className="timer">{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</span>
                 </p>
               ) : (
                 <p className="sub">
@@ -523,8 +527,8 @@ export function BuyFlow({
                 <span>{t("Send exactly")}</span>
                 <div className="big">{intent.fiatDue} {intent.currency}</div>
                 <dl>
-                  <dt>To</dt><dd>{intent.payee || "ask the anchor: account unavailable"}</dd>
-                  <dt>{t("With")}</dt><dd>{isDemo ? "Titian Demo Bank (simulated)" : intent.rail}</dd>
+                  <dt>{t("To")}</dt><dd>{intent.payee || "ask the anchor: account unavailable"}</dd>
+                  <dt>{t("With")}</dt><dd>{isDemo ? t("Titian Demo Bank (simulated)") : intent.rail}</dd>
                   <dt>{t("Order")}</dt><dd>#{intent.intentId}</dd>
                   {intent.onward && <><dt>{t("Then")}</dt><dd>paid out in {intent.onward} to your recipient</dd></>}
                 </dl>
@@ -562,7 +566,7 @@ export function BuyFlow({
                     {busy === "prove" ? t("Verifying the proof on Stellar…") : t("Send {a} {c} and prove it", { a: intent.fiatDue, c: intent.currency })}
                   </button>
                   <p className="note">
-                    On testnet the bank is simulated: a test attestor signs the transfer record in the format Reclaim attestors use, and the contract verifies it the same way.
+                    {t("On testnet the bank is simulated: a test attestor signs the transfer record in the format Reclaim attestors use, and the contract verifies it the same way.")}
                   </p>
                   {step === 1 && !qrMemo && (
                     <button type="button" className="linkish" disabled={!!busy} onClick={() => proveDemo(0.75)}>
@@ -633,14 +637,14 @@ export function BuyFlow({
                   pays your recipient. <a href={`/r/${intent.intentId}`}>{t("Track it")}</a>, and share that link with your recipient. Checked on-chain:
                 </p>
               ) : (
-                <p className="sub">{cctp != null ? "The escrow burned your USDC through Circle CCTP for the chain you chose" : qrMemo ? "The escrow released the USDC for your QR code" : muxTo ? "The escrow paid your USDC to the exchange deposit you named" : "The escrow released your USDC"}{usdc(intent.fee) > 0 ? ` (fee ${usdc(intent.fee)} USDC)` : ""}. Checked on-chain:</p>
+                <p className="sub">{cctp != null ? t("The escrow burned your USDC through Circle CCTP for the chain you chose") : qrMemo ? t("The escrow released the USDC for your QR code") : muxTo ? t("The escrow paid your USDC to the exchange deposit you named") : t("The escrow released your USDC")}{usdc(intent.fee) > 0 ? ` ${t("(fee {n} USDC)", { n: usdc(intent.fee) })}` : ""}. {t("Checked on-chain:")}</p>
               )}
               <ul className="checks">
-                <li>the transfer record is signed by an attestor this offer trusts</li>
-                <li>{intent.fiatDue} {intent.currency} or more was paid</li>
-                <li>it went to the seller&apos;s account (matched by hash)</li>
-                <li>the proof was made for order #{intent.intentId}</li>
-                <li>this bank transfer was never used before</li>
+                <li>{t("the transfer record is signed by an attestor this offer trusts")}</li>
+                <li>{t("{a} {c} or more was paid", { a: intent.fiatDue, c: intent.currency })}</li>
+                <li>{t("it went to the seller's account (matched by hash)")}</li>
+                <li>{t("the proof was made for order #{n}", { n: intent.intentId })}</li>
+                <li>{t("this bank transfer was never used before")}</li>
               </ul>
               {result?.hash && (
                 <p className="mt">
@@ -682,11 +686,11 @@ export function BuyFlow({
           )}
           <div className="k" style={{ marginTop: 10 }}>{t("Best seller")}</div>
           <div>{offer.price.toFixed(4)} {offer.currency}{offer.fair != null && ` (${delta >= 0 ? "+" : ""}${delta.toFixed(1)}%)`}</div>
-          <div className="k" style={{ marginTop: 10 }}>Offers more than 3% away cannot be listed or bought from.</div>
+          <div className="k" style={{ marginTop: 10 }}>{t("Offers more than 3% away cannot be listed or bought from.")}</div>
           {(sources[offer.currency] ?? 0) > 1 && (
             <div className="k" style={{ marginTop: 10 }}>
-              Cross-checked on-chain: {sources[offer.currency]} price sources for {offer.currency}
-              {sources.USDC ? `, USDC's 1.00 peg on ${sources.USDC} (RedStone, Reflector)` : ""}. If they disagree, new orders pause.
+              {t("Cross-checked on-chain: {n} price sources for {c}.", { n: sources[offer.currency] ?? 0, c: offer.currency })}{" "}
+              {sources.USDC ? `${t("USDC's 1.00 peg: {n} (RedStone, Reflector).", { n: sources.USDC })} ` : ""}{t("If they disagree, new orders pause.")}
             </div>
           )}
         </aside>

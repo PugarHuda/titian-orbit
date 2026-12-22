@@ -2,6 +2,7 @@
 // Tamper demo: each button builds a dishonest transfer record for this order and asks the
 // contract (by simulation, nothing is sent) whether it would release the USDC.
 import { useState } from "react";
+import { useT } from "./Lang";
 
 const ATTACKS = [
   ["underpay", "Pay 1 cent less"],
@@ -12,6 +13,7 @@ const ATTACKS = [
 ] as const;
 
 export function TamperPanel({ intentId, token }: { intentId: number; token: string }) {
+  const t = useT();
   const [rows, setRows] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState("");
   async function run(a: string) {
@@ -23,7 +25,7 @@ export function TamperPanel({ intentId, token }: { intentId: number; token: stri
   }
   return (
     <details className="tamper">
-      <summary>Try to cheat the contract first</summary>
+      <summary>{t("Try to cheat the contract first")}</summary>
       <p className="note">Each attack signs a dishonest transfer record and submits it to the escrow in a simulation. Nothing is sent.</p>
       <ul className="attacks">
         {ATTACKS.map(([a, label]) => (

@@ -2,6 +2,7 @@
 // Large orders: the seller locks USDC in a Trustless Work escrow; a bank-transfer proof checked
 // by the Titian contract is what lets the anchor release it.
 import { useState } from "react";
+import { useT } from "./Lang";
 import { EXPERT } from "@/lib/config";
 
 const VIEWER = "https://viewer.trustlesswork.com";
@@ -10,6 +11,7 @@ type Opened = { tranches?: number; escrow: string; seller: string; fiatDue: stri
 type Released = { proveTx?: string; statusTx: string; approveTx: string; releaseTx: string };
 
 export function EscrowPanel({ token }: { token: string }) {
+  const t = useT();
   const [usdc, setUsdc] = useState(5);
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
@@ -35,7 +37,7 @@ export function EscrowPanel({ token }: { token: string }) {
 
   return (
     <details className="tamper escrow">
-      <summary>Or have the seller lock it in a Trustless Work escrow (testnet: up to 10 USDC)</summary>
+      <summary>{t("Or have the seller lock it in a Trustless Work escrow (testnet: up to 10 USDC)")}</summary>
       <p className="note">
         For orders above an offer&apos;s limit, the seller funds a Trustless Work escrow with you as receiver. Titian&apos;s
         anchor is its approver and release signer, and it can approve only after the Titian contract has checked your bank
