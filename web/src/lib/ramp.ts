@@ -68,14 +68,16 @@ contract.AssembledTransaction.prototype.send = async function (this: contract.As
       this.options = { ...this.options, timeoutInSeconds: SEND_TIMEOUT };
       await (waited ? again() : resign(this, sign as SignFn));
     }
-    for (let refused = 0, failed = 0; ; ) {
+    // a turned-away transaction never entered the queue, and the queue moves one per ledger (5 s): four tries, and more
+    // while 40 s have not passed
+    for (let refused = 0, failed = 0, start = Date.now(); ; ) {
       let sent: Awaited<ReturnType<typeof send>>;
       try {
         sent = await send.call(this, watcher);
       } catch (e) {
-        if (refused >= 4 || !canResign || !(badSeq(e) || retryable(e))) throw e;
+        if ((refused >= 4 && Date.now() - start > 40_000) || !canResign || !(badSeq(e) || retryable(e))) throw e;
         refused++;
-        await new Promise((r) => setTimeout(r, (500 + Math.random() * 1500) * refused));
+        await new Promise((r) => setTimeout(r, (500 + Math.random() * 1500) * Math.min(refused, 4)));
         await resign(this, sign as SignFn);
         continue;
       }
