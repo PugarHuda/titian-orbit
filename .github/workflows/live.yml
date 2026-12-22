@@ -8,6 +8,7 @@ on:
 jobs:
   anchor-tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,19 +28,22 @@ jobs:
       - run: npx -y @stellar/anchor-tests --home-domain titian-orbit.vercel.app --seps 1 6 10 12 24 31 38 -c cfg.json
   buy-page:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults: { run: { working-directory: web } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
-      - run: npm i --no-save --ignore-scripts playwright@1.66.1 && npx playwright install --with-deps chromium
+      - run: npm i --no-save --ignore-scripts playwright@1.66.1 # drives the runner's own Chrome: downloading one hung for 13 minutes once
       - name: "/buy, clicked through in a browser: an order on a phone screen, a pay-my-QR link paid by bank transfer, and a forged claim refused on /bounty"
+        env: { CHROME: /usr/bin/google-chrome }
         run: node scripts/ui-buy.mjs https://titian-orbit.vercel.app
       - if: failure()
         uses: actions/upload-artifact@v4
         with: { name: buy-page, path: web/ui-*.png }
   arc-to-qr:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults: { run: { working-directory: web } }
     steps:
       - uses: actions/checkout@v4
@@ -50,6 +54,7 @@ jobs:
         run: node scripts/cctp-in.ts https://titian-orbit.vercel.app --qr
   wallet-journeys:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     defaults: { run: { working-directory: web } }
     steps:
       - uses: actions/checkout@v4
