@@ -93,6 +93,14 @@ async function topUpFloat(float: number, need: number): Promise<number> {
   return float + buy;
 }
 
+/** Refills the hot account before it runs dry, not only after a payout: one request an hour at most (the
+ *  idempotency key), 25 USDC, the most Fystack's policy passes without a person. */
+export async function refillIfLow(low = 30): Promise<{ float: number; refill?: Refill }> {
+  const float = await hotFloat();
+  if (float >= low || !treasuryReady()) return { float };
+  return { float, refill: await refillHot("25", `float:${Math.floor(Date.now() / 3_600_000)}`, `Titian refill: the payout float is down to ${float.toFixed(2)} USDC`) };
+}
+
 /** USDC in the anchor's hot account, the float Gaian payouts come out of. */
 export async function hotFloat(): Promise<number> {
   const a = await new Horizon.Server(HORIZON_URL).loadAccount(anchorKeypair().publicKey());
@@ -414,8 +422,14 @@ export async function policyCheck() {
       .then((r) => r.valid, (e: Error) => e.message);
     return { effect: x.effect, description: x.description, valid: v === true, ...(v === true ? {} : { error: String(v).replace(/^Fystack [^:]+: /, "") }) };
   }));
-  const live = (await fy<{ name: string; status: string; description?: string }[]>("GET", `/workspaces/${ws}/policies?limit=10`)).find((p) => p.name === POLICY.name);
-  return { policy: POLICY.name, source: "web/src/lib/fystack-policy.json", live: live ? { status: live.status, description_matches: live.description === POLICY.description } : null, rules, ok: rules.every((x) => x.valid) && live?.status === "active" };
+  const live = (await fy<{ id: string; name: string; status: string; description?: string }[]>("GET", `/workspaces/${ws}/policies?limit=10`)).find((p) => p.name === POLICY.name);
+  // the live rules must name today's hot account: after the anchor's key changed they named the old one, Fystack
+  // refused every refill, and a check of the name and status alone still said "ok"
+  const hot = anchorKeypair().publicKey();
+  const full = live ? await fy<unknown>("GET", `/workspaces/${ws}/policies/${live.id}`).catch(() => null) : null;
+  const text = JSON.stringify([live, full]);
+  const refills = text.includes(hot) ? "allowed to this anchor's account" : /G[A-Z2-7]{55}/.test(text) ? "refused: the live policy names another account" : "unknown: Fystack does not show the live rules";
+  return { policy: POLICY.name, source: "web/src/lib/fystack-policy.json", live: live ? { status: live.status, description_matches: live.description === POLICY.description } : null, hot_account: hot, refills, rules, ok: rules.every((x) => x.valid) && live?.status === "active" && !refills.startsWith("refused") };
 }
 
 // SEP-6 withdraw to a QR code (funding_method QR_BR / QR_VN): the wallet gets the treasury as

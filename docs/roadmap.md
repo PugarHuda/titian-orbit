@@ -3,22 +3,22 @@
 ## Left out on purpose, and why
 
 - **Findings from the last QA pass we did not close before the deadline** (all testnet, none moves real money):
-  reserving is free, so many fresh accounts could lock the order book for an hour (rate limits per IP and per new
-  account slow it; a buyer deposit needs the buyer's own signature, see below); wallet links carry the session token
+  reserving is free unless the seller asks for a deposit, so many fresh accounts could lock the order book for an hour
+  (rate limits per IP and per new account slow it); wallet links carry the session token
   in the URL as SEP-24 does (Referrer-Policy keeps it out of Referer headers); Fystack webhooks were de-duplicated only by
   idempotency key; they are now also refused when their own timestamp is over an hour old and de-duplicated by digest
   for 30 days ([`webhook.test.ts`](../web/test/webhook.test.ts)). Fixed the same evening: cash-out history needs the account's session, a
   stranger's dust payment cannot block memo settlement, late SEP-31 payments are still found, partner-built
-  transactions (Gaian, Trustless Work) are checked before the anchor key signs them, and real-rail orders are capped
-  at the base limit.
+  transactions (Gaian, Trustless Work) are checked before the anchor key signs them.
 
-- **Buyer deposits on the demo offers.** The contract supports them, but every order on the site is reserved by the anchor
-  for the buyer (it screens buyers and pays their fees), and a deposit has to come from the buyer's own signature. The
-  demo offers therefore ask none; a deposit-taking offer needs the buyer to sign the reserve, which is the next step.
-- **Trustless Work multi-release (milestones).** The contract records one set of terms per escrow and `prove_escrow`
-  marks it paid once, so a milestone escrow would need terms per milestone in the contract: a contract change, with the
-  same timing problem. A buyer who wants tranches today opens one single-release escrow per tranche: each is paid,
-  proven and released on its own.
+- **Buyer deposits on the demo offers.** Any seller can ask for one on `/sell` since v1.6. The team's demo offers do not,
+  because a first-time visitor holds no USDC to put up.
+- **Trustless Work milestones in the browser.** The contract and the client do them, and
+  [`v16-testnet.ts`](../web/scripts/v16-testnet.ts) plays two tranches; `/escrow` still opens single-release escrows only.
+- **A reversal recipe for PayPal.** `prove_reversal` works on the demo rail. PayPal's own page for a reversed payment has
+  not been captured, so no recipe is registered, and a PayPal seller files the 30-day report instead.
+- **A daily spending limit on passkey wallets.** OpenZeppelin's policy adds a stricter rule beside the wallet's default
+  one, which the passkey can still use: it would look like a limit and not be one.
 - **Muxed addresses for the anchor's own cash-out deposits.** Payouts *from* the escrow already go to `M…` and `W…`
   addresses (v1.5 `set_payout`). Deposits *to* the anchor's Fystack treasury keep the memo: every wallet can send one,
   and Fystack does not document crediting a muxed destination.
@@ -45,7 +45,8 @@
 - **Dutch-auction pricing and a Soroswap hook.** Offers float today (`premium_bps` over the oracle); a premium that
   falls over time is a small change to `price_of`, and a Soroswap swap is one `on_settle` contract for the contract's hooks.
 - **zk-email (DKIM) proofs** of bank notification emails, for banks that no attestor can log in to.
-- **A second, self-hosted attestor**, so rails can require 2-of-2 instead of trusting Reclaim alone.
+- **A second attestor run by someone else**, so rails can require 2-of-2 instead of trusting Reclaim alone. The contract
+  takes such claims since v1.6 (`fulfill_multi`).
 - **Mainnet checklist:** an external audit; an admin key in a multisig or behind a timelock; a juror pool that the
   team does not run; mainnet Reflector feeds for every corridor; and Redis made required (without it the anchor's rate
   limits fall back to per-server memory).

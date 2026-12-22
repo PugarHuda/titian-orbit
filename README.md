@@ -49,6 +49,11 @@ below was built after it, during **Stellar Hacks: Full Orbit**:
 - **Pay by bank, receive on another chain.** The escrow's settlement burns the USDC through a Circle CCTP v2 hook and it
   arrives on Base or Arc. USDC comes back the other way too, with fast transfer.
 - **A wallet with no app.** A passkey smart account (`C…`) with no XLM and no trustline, SEP-45 sign-in, a recovery key.
+- **Pay a QR code from your bank.** The USDC a bank transfer releases pays a local QR (PIX, QRIS, VietQR…) straight from
+  the escrow: 4.60 EUR in, 25 BRL out, released in [`6feda47d…`](https://stellar.expert/explorer/testnet/tx/6feda47dd246fc045b544cbde115fe47c8db636fcf6cd5753d0c4e1d10457488) and paid in [`b52a0b5d…`](https://stellar.expert/explorer/testnet/tx/b52a0b5d135fe6663fa502d57d039c7daee912bb1a3aab8fb6e713f004a07fec).
+- **Contract v1.6.** Chargebacks proven on-chain that block the buyer until they repay, underpaid orders released in
+  part, limits per payment rail, one claim from several attestors, Trustless Work escrows in tranches ([docs/v16.md](docs/v16.md)).
+- **PayPal proof in the browser.** An [extension](extension) finds the payment and proves it, with no terminal.
 - **Contract v1.5.** A second oracle (RedStone and Reflector) that pauses orders on a depeg, payout to an exchange
   deposit (`M…`/`W…`), cargo-fuzz in CI, an attested build named in the Stellar Registry.
 - **Buy USDC on any website:** one script tag, [`embed.js`](web/public/embed.js).
@@ -84,7 +89,7 @@ Trust model, limits, disputes and remittances in detail: [docs/how-it-works.md](
 
 | Part | Status |
 |---|---|
-| Soroban escrow + on-chain proof check (v1.5.0, attested build, in the Stellar Registry) | **Real**, Stellar testnet |
+| Soroban escrow + on-chain proof check (v1.6.0, attested build, in the Stellar Registry) | **Real**, Stellar testnet |
 | Second oracle: USDC peg on RedStone + Reflector CEX, EUR cross-checked on Reflector's EURC pipeline | **Real**, testnet feeds |
 | Pay by bank, receive USDC on Base Sepolia or Arc (Circle CCTP v2 + forwarding service) | **Real**, testnet |
 | USDC from Arc or Base into a Stellar account (Circle CCTP v2 + Circle's CctpForwarder) | **Real**, testnet |
@@ -94,6 +99,8 @@ Trust model, limits, disputes and remittances in detail: [docs/how-it-works.md](
 | Reflector FX (price band), Trustless Work escrow | **Real**, testnet |
 | Fystack MPC treasury + policy, Gaian QR payouts (PIX, VietQR, QRIS, QR Ph, PromptPay) | **Real APIs**, sandbox money |
 | PayPal rail proven by Reclaim's public attestor | **Real**, PayPal sandbox |
+| Pay by bank, and the USDC pays a local QR code (Gaian) | Escrow release **real**, testnet; QR payout is Gaian's **sandbox** |
+| Chargeback proof (`prove_reversal`) | Contract **real**; the bank's reversal record is **simulated** (demo rail only) |
 | "Titian Demo Bank" rail (the one `npm run judge` uses) | **Simulated**: a test attestor key, trusted only for that rail |
 | Order book liquidity | Seeded by the team (testnet) |
 
@@ -103,10 +110,10 @@ open risks: [docs/real-vs-simulated.md](docs/real-vs-simulated.md).
 ## On-chain
 
 - App and anchor home domain: `titian-orbit.vercel.app` (Stellar testnet)
-- Escrow v1.5: [`CAYBCZ5M6JYWWTDIACO5SXGHNKXDDO5DW727KOZJJRS6ZX5HVLSTOWNL`](https://stellar.expert/explorer/testnet/contract/CAYBCZ5M6JYWWTDIACO5SXGHNKXDDO5DW727KOZJJRS6ZX5HVLSTOWNL),
+- Escrow v1.6: [`CCNG43ODYFTWANQTSDJJEANOV22DHSSDMEIIC6IFWCURLUNMHJNO3GYB`](https://stellar.expert/explorer/testnet/contract/CCNG43ODYFTWANQTSDJJEANOV22DHSSDMEIIC6IFWCURLUNMHJNO3GYB),
   Registry name `unverified/titian-ramp`, WASM built and signed by CI from tag
-  [`v1.5.0`](https://github.com/PugarHuda/titian-orbit/releases/tag/v1.5.0):
-  `gh attestation verify titian-ramp_v1.5.0.wasm -R PugarHuda/titian-orbit`
+  [`v1.6.0`](https://github.com/PugarHuda/titian-orbit/releases/tag/v1.6.0):
+  `gh attestation verify titian-ramp_v1.6.0.wasm -R PugarHuda/titian-orbit`
 - Demo video (2:14): https://youtu.be/slmZGCnSxmA
 
 ## Run it
@@ -124,15 +131,16 @@ Build, deploy and journey commands: [`AGENTS.md`](AGENTS.md) and [docs/try-it.md
 | | |
 |---|---|
 | [Try every feature](docs/try-it.md) | three-minute tour, by hand or by script |
+| [Test it for us](docs/testers.md) | ten minutes, five tasks, what to write down |
 | [Who it is for](docs/users.md) | the problem, the users, the numbers behind them |
 | [How it works](docs/how-it-works.md) | contract checks, safety nets, who can do what |
 | [Stellar features used](docs/stellar-features.md) | SEPs, CAPs and partner protocols |
 | [CCTP](docs/cctp.md) · [Fystack and Gaian](docs/fystack-gaian.md) · [Anchor](docs/anchor.md) | integration details |
-| [Contract v1.5](docs/v15.md) and its [testnet run](docs/v15-testnet.md) | what changed, with transactions |
+| [Contract v1.6](docs/v16.md) and its [testnet run](docs/v16-testnet.md); [v1.5](docs/v15.md) and [its run](docs/v15-testnet.md) | what changed, with transactions |
 | [Security review](docs/security-review.md) · [Lessons](docs/lessons.md) · [Roadmap](docs/roadmap.md) | findings, notes, what is left |
 
 ```
-contracts/ramp/        Soroban escrow (Rust, soroban-sdk 30) + 56 tests
+contracts/ramp/        Soroban escrow (Rust, soroban-sdk 30) + 62 tests
   src/lib.rs           offers, intents, fulfill, panel disputes, bonds, remittances, limits, fee, Reflector band, SEP-24 status
   src/proof.rs         claim digest, JSON field reader, decimal parser (pure, no_std)
   src/test.rs          signed-claim tests incl. a real Reclaim production proof, and the escrow invariant fuzz test
@@ -144,6 +152,8 @@ web/                   Next.js 16 app: buyer + seller UI and the SEP-1/10/12/24/
   src/lib/sponsor.ts   sponsored account + trustline (CAP-33)
   src/lib/payQr.ts     SEPA (EPC) and Pix QR payloads
   scripts/             seed, smoke test, SEP-24 wallet simulator, panel vote
+extension/             Chrome extension: the PayPal proof in one click
+sdk/                   a small JavaScript client for wallets and apps
 scripts/deploy-testnet.sh   build, test, deploy, seed
 ```
 

@@ -7,8 +7,8 @@
   demo rail anyone can produce a "proof" (`/api/prove-demo` signs one for any open demo order, which is what makes
   judge mode one click), so any USDC listed on that rail, including testnet withdrawals the anchor lists for test
   wallets, can be taken by any tester. That is acceptable only because the rail is testnet-only and its fiat is
-  imaginary. Demo fills still raise a buyer's on-chain limit, so on a real rail the anchor holds every buyer to the
-  base limit until the contract counts fills per rail (a contract change).
+  imaginary. Demo fills raise a buyer's limit on the demo rail only (contract v1.6). The same key also signs
+  the demo bank's "this payment was reversed" record, and only for the order's own seller.
 - **Real: the PayPal (sandbox) rail.** The payments are real PayPal transactions in PayPal's sandbox, which uses test
   money and no KYC. The attestor is Reclaim's public one (`0x2448…9072`), and the contract verifies its signature and
   every field of the claim.
@@ -23,8 +23,9 @@
     secret and runs from a fresh clone (Node 23.6+, Chrome with remote debugging on, on Windows, macOS or Linux):
     `cd web && npm ci && npm i --no-save @reclaimprotocol/agent@0.2.17 && node scripts/paypal.ts prove <order> <id>`.
     The buy page shows the same command for the open order.
-  - It is a script rather than a button because Reclaim's hosted verification flow sets its own context for builder
-    providers.
+  - The [browser extension](../extension) does the same in one click. It has made a proof in a test browser against a public
+    page; it has not been run with a logged-in PayPal account yet. Reclaim's hosted flow cannot be used: it sets its own
+    context for builder providers.
   - Real PayPal works the same way with `www.paypal.com` in the recipe. Chargebacks are the seller's risk there, as
     on every P2P market.
 - **Wise and Revolut are wired but not enabled.** `/api/reclaim/start` opens a Reclaim Builder
@@ -47,7 +48,7 @@
   the base limit; the anchor adds two orders an hour for an account with no completed purchase, eight per IP, and one
   open order per account (SEP-6 deposits go through the same checks). The contract also has
   a refundable buyer deposit (`set_buyer_deposit`, live since v1.4), like Bisq's and Peach's, forfeited to the seller when an
-  order expires unpaid; the demo offers do not ask for one.
+  order expires unpaid. A seller turns it on under `/sell`; the demo offers do not ask for one.
 - **SEP-24 withdraw asks the wallet to sign an offer, not to send a payment.** The user signs their own cash-out offer
   rather than sending USDC to the anchor, so the anchor never takes custody. A wallet that can sign in the page
   (Varial, xBull, Lobstr…) does it there; any other gets a SEP-7 `web+stellar:tx` link with the simulated

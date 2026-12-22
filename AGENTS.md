@@ -9,7 +9,9 @@ How to build, test, run and deploy Titian. Plain commands, Stellar testnet only.
 | `contracts/ramp` | The Soroban escrow (Rust, soroban-sdk 30.1). `src/lib.rs` contract, `src/proof.rs` Reclaim claim check, `src/oracle.rs` price feeds, `src/tw.rs` Trustless Work, `src/test.rs` tests |
 | `web` | Next.js 16 app: the SEP-1/6/10/12/24/31/38 anchor (`src/app/api`, `src/lib/anchor.ts`), the pages, the relayer |
 | `web/scripts` | Journey scripts that act as a wallet or a sending anchor over public HTTP; `judge.ts` is the one-command check |
-| `scripts` | Contract deploy scripts (`deploy-testnet.sh`, `v14-testnet.sh`) |
+| `scripts` | Contract deploy scripts (`deploy-testnet.sh`, `v16-testnet.sh`) |
+| `extension` | Chrome extension that proves a PayPal payment: `npm ci --ignore-scripts && npm run build && npm test` |
+| `sdk` | A small JavaScript client over the public HTTP API: `node --test sdk/` |
 | `docs` | Anchor notes, the SDF anchor-test config, the security review, testnet logs |
 
 ## Versions
@@ -58,6 +60,8 @@ cd web
 node scripts/sep24-wallet.ts https://titian-orbit.vercel.app
 node scripts/sep6-wallet.ts https://titian-orbit.vercel.app
 node scripts/sep31-sender.ts https://titian-orbit.vercel.app
+node scripts/buy-extras.ts https://titian-orbit.vercel.app       # bank to QR, a partial release
+node scripts/ui-buy.mjs https://titian-orbit.vercel.app          # the buy page in a browser (needs playwright)
 node scripts/sep24-classic-withdraw.ts https://titian-orbit.vercel.app
 node scripts/cashout-wallet.ts https://titian-orbit.vercel.app   # needs Fystack and Gaian configured on the target
 npx @stellar/anchor-tests --home-domain titian-orbit.vercel.app --seps 1 6 10 12 24 31 38 -c docs/anchor-tests.json
@@ -68,10 +72,11 @@ sequence number.
 
 ## On-chain references
 
-- Escrow (v1.5, the app's contract): `CAYBCZ5M6JYWWTDIACO5SXGHNKXDDO5DW727KOZJJRS6ZX5HVLSTOWNL` ([docs/v15-testnet.md](docs/v15-testnet.md))
+- Escrow (v1.6, the app's contract): `CCNG43ODYFTWANQTSDJJEANOV22DHSSDMEIIC6IFWCURLUNMHJNO3GYB` ([docs/v16-testnet.md](docs/v16-testnet.md))
+- Escrow v1.5 (until 2026-12-22): `CAYBCZ5M6JYWWTDIACO5SXGHNKXDDO5DW727KOZJJRS6ZX5HVLSTOWNL`
 - SEP-45 web auth (SDF sep45-reference v0.1.3, unmodified): `CCQYB3NTEDFRFKQ7X3AYKWA3BDMQTRAFELSZV6J3BXWUAUKABDQPGV44`
-- Escrow v1.4 (the previous release): `CAZOT6X7PXNCGSGPYICAKTTIPWVBGZ6HJYROKKFMZXY2JQFUJRGM6JF4`
-- Anchor account: `GDJJB3ODY2PQ53VLL66RRZEOAXNVNYIHLEQEH5JUBCYJW6M23WAR4O6H`
+- Escrow v1.4: `CAZOT6X7PXNCGSGPYICAKTTIPWVBGZ6HJYROKKFMZXY2JQFUJRGM6JF4`
+- Anchor account: `GC2TA6GEYIMV3XJGR5L2XGPMSGUW7PKLJ3LQBGHQZK4LUJBDQMZLK4AU` (this deployment's own since 2026-12-22)
 - USDC (testnet): `USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`, SAC `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`
 - Reflector FX feed: `CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W`
 

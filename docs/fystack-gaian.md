@@ -89,7 +89,9 @@ indexer lag shown, not hidden, and the hot float) and the liabilities (USDC held
 vaults, which is theirs, not the anchor's). `/cashout` checks it in the browser: the signer must be the stellar.toml
 `SIGNING_KEY`, the ed25519 signature must hold, and every balance is re-read from Horizon and must match exactly. The refill policy lives in the repo ([`web/src/lib/fystack-policy.json`](../web/src/lib/fystack-policy.json));
 [`/api/treasury?check=policy`](https://titian-orbit.vercel.app/api/treasury?check=policy) runs each rule through Fystack's
-`POST /policies/rules/validate` and checks that the live policy is the active one, and live CI fails if not.
+`POST /policies/rules/validate`, checks that the live policy is the active one, and says whether it names today's hot
+account; live CI fails if not. (The anchor's key changed on 2026-12-22. Until the workspace owner puts the new account into
+the live policy, Fystack refuses refills, and the anchor buys its float on the DEX with testnet XLM instead.)
 
 **Seller vaults.** On `/sell`, a seller can open a Fystack MPC wallet of their own (created through the API, its USDC
 trustline MPC-signed) to keep USDC between sales outside a hot key. A withdrawal can only go back to the seller's own

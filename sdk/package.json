@@ -1,0 +1,9 @@
+{
+  "name": "titian-sdk",
+  "version": "0.1.0",
+  "description": "Let your users buy USDC on Stellar with a bank transfer (testnet)",
+  "type": "module",
+  "exports": "./index.js",
+  "files": ["index.js", "README.md"],
+  "repository": { "type": "git", "url": "git+https://github.com/PugarHuda/titian-orbit.git", "directory": "sdk" }
+}
