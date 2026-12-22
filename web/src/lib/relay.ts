@@ -1,6 +1,7 @@
 // Server-side relayer: the anchor key pays fees and is the `caller` of intents it opens.
 import { Horizon } from "@stellar/stellar-sdk";
 import { anchorKeypair, ntfyTopic } from "./anchor.ts";
+import { relayClient } from "./channels.ts";
 import { HORIZON_URL, RAILS, fmtFiat } from "./config.ts";
 import type { ProofArg } from "./demoAttest.ts";
 import { keyClient, readClient } from "./ramp.ts";
@@ -128,7 +129,7 @@ export async function claimPaid(intentId: number) {
 
 /** Releases a claimed intent whose objection window passed. Permissionless; the anchor pays the fee. */
 export async function finalize(intentId: number) {
-  const c = await keyClient(process.env.ANCHOR_SECRET!);
+  const c = await relayClient();
   const sent = await (await c.finalize({ intent_id: BigInt(intentId) })).signAndSend();
   return sent.sendTransactionResponse?.hash;
 }
@@ -142,14 +143,15 @@ export async function cancel(intentId: number) {
 /** Settles an order on a proof. A buyer who paid at least half, but not all, of what was due gets that
  *  share (`fulfill_partial`): the transfer cannot be topped up, so the alternative is getting nothing. */
 export async function fulfill(intentId: number, proof: ProofArg) {
-  const c = await keyClient(process.env.ANCHOR_SECRET!);
+  const c = await relayClient();
   const args = { intent_id: BigInt(intentId), p: proof };
   const send = async (tx: { signAndSend: () => Promise<{ sendTransactionResponse?: { hash: string } }> }) => (await tx.signAndSend()).sendTransactionResponse?.hash;
   try {
     return await send(await c.fulfill(args));
   } catch (e) {
     if (!/Error\(Contract, #16\)/.test(String((e as Error)?.message ?? e))) throw e;
-    return await c.fulfill_partial(args).then(send).catch(() => { throw e; });
+    // this one cuts the order short, so the contract wants its caller, the anchor
+    return await keyClient(process.env.ANCHOR_SECRET!).then((a) => a.fulfill_partial(args)).then(send).catch(() => { throw e; });
   }
 }
 

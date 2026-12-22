@@ -2,9 +2,10 @@
 // rail, buyer signed in) and the Reclaim callback (real rails).
 import { Keypair } from "@stellar/stellar-sdk";
 import { anchorKeypair } from "./anchor.ts";
+import { relayClient } from "./channels.ts";
 import { CONTRACT_ID, RAILS, USDC_ISSUER, fmtFiat } from "./config.ts";
 import { signDemoClaim, type ProofArg } from "./demoAttest.ts";
-import { keyClient, readClient } from "./ramp.ts";
+import { readClient } from "./ramp.ts";
 import { payeeHash } from "./seal.ts";
 import { engagementOf, escrowState, parseTerms, releaseEscrow, releaseMilestone } from "./tw.ts";
 
@@ -82,7 +83,7 @@ export async function settleEscrow(escrow: string, o: { receiver?: string; proof
       if (!d) throw new Error("could not read the payee from the escrow");
       p = await signDemoClaim({ intentId: 0, contextMessage: escrowContext(escrow, seller), amount: fmtFiat(terms.fiat_due), currency: terms.currency, recipient: d.payee });
     }
-    const tx = await (await keyClient(process.env.ANCHOR_SECRET!)).prove_escrow({ seller, escrow, p });
+    const tx = await (await relayClient()).prove_escrow({ seller, escrow, p });
     proveTx = (await tx.signAndSend()).sendTransactionResponse?.hash;
   }
   // frozen (the seller asked for a refund): the proof is on record now, so the contract's rule
@@ -106,13 +107,13 @@ export async function settleMilestone(escrow: string, index: number, receiver: s
   let proveTx: string | undefined;
   if (!terms.paid) {
     const p = await signDemoClaim({ intentId: 0, contextMessage: `${escrowContext(escrow, seller)}:${index}`, amount: d.fiat, currency: d.currency, recipient: d.payee });
-    proveTx = (await (await (await keyClient(process.env.ANCHOR_SECRET!)).prove_milestone({ seller, escrow, index, p })).signAndSend()).sendTransactionResponse?.hash;
+    proveTx = (await (await (await relayClient()).prove_milestone({ seller, escrow, index, p })).signAndSend()).sendTransactionResponse?.hash;
   }
   return { escrow, proveTx, ...(await releaseMilestone(escrow, index, anchor, `Titian verified this tranche's bank transfer on-chain${proveTx ? `: tx ${proveTx}` : ""}`)) };
 }
 
 /** Asks the Titian contract to settle a disputed escrow by its rule. Permissionless; the anchor pays the fee. */
 export async function resolveByContract(seller: string, escrow: string) {
-  const tx = await (await keyClient(process.env.ANCHOR_SECRET!)).resolve_escrow({ seller, escrow });
+  const tx = await (await relayClient()).resolve_escrow({ seller, escrow });
   return (await tx.signAndSend()).sendTransactionResponse?.hash;
 }

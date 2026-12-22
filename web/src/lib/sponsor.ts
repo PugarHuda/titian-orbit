@@ -1,32 +1,10 @@
 // Sponsored reserves (CAP-33): the anchor pays the XLM reserve for a buyer's USDC trustline,
 // and for the account itself if it does not exist yet, plus the fee. A buyer with 0 XLM can
 // still receive USDC. The buyer signs too: nobody gets a trustline they did not ask for.
-import { createHash, randomInt } from "node:crypto";
-import { Asset, BASE_FEE, Horizon, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Asset, BASE_FEE, Horizon, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { anchorKeypair } from "./anchor.ts";
+import { channel } from "./channels.ts";
 import { HORIZON_URL, PASSPHRASE, USDC_ISSUER } from "./config.ts";
-import { submitFresh } from "./ramp.ts";
-
-// The visitor's browser submits this transaction, so it cannot wait in the anchor key's queue (`turn` in ramp.ts), and
-// on the anchor's own sequence number it lost to every order relayed meanwhile. It runs on a channel account instead:
-// eight of them, with keys derived from the anchor's, that only lend a sequence number and pay the fee.
-const CHANNELS = 8;
-export const channelKeypair = (anchor: Keypair, n: number) =>
-  Keypair.fromRawEd25519Seed(createHash("sha256").update(anchor.rawSecretKey()).update(`titian sponsor channel ${n}`).digest());
-
-async function channel(horizon: Horizon.Server, anchor: Keypair) {
-  const kp = channelKeypair(anchor, randomInt(CHANNELS));
-  const load = () => horizon.loadAccount(kp.publicKey());
-  const missing = (e: { response?: { status?: number } }) => { if (e.response?.status === 404) return null; throw e; };
-  const there = await load().catch(missing);
-  if (there) return { kp, account: there };
-  const tx = new TransactionBuilder(await horizon.loadAccount(anchor.publicKey()), { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
-    .addOperation(Operation.createAccount({ destination: kp.publicKey(), startingBalance: "10" })).setTimeout(60).build();
-  tx.sign(anchor);
-  // another request may have opened the same channel a moment ago: then this one is refused, and it is there
-  await submitFresh(anchor, tx).catch(() => {});
-  return { kp, account: await load() };
-}
 
 export async function sponsorTrustline(account: string): Promise<string> {
   const horizon = new Horizon.Server(HORIZON_URL);
@@ -43,7 +21,7 @@ export async function sponsorTrustline(account: string): Promise<string> {
   // the global cap counts reserves actually sponsored on-chain, so unsubmitted requests cost nothing.
   // 4000 entries lock at most 2000 XLM, well inside the anchor's testnet balance minus the floor
   if (me.num_sponsoring >= 4000) throw new Error("sponsorship is paused: the anchor has reached its cap of sponsored entries");
-  const ch = await channel(horizon, anchor);
+  const ch = await channel("sponsor");
   const b = new TransactionBuilder(ch.account, { fee: String(Number(BASE_FEE) * 10), networkPassphrase: PASSPHRASE })
     .addOperation(Operation.beginSponsoringFutureReserves({ sponsoredId: account, source: anchor.publicKey() }));
   if (!exists) b.addOperation(Operation.createAccount({ destination: account, startingBalance: "0", source: anchor.publicKey() }));

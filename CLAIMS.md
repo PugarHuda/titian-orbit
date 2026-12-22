@@ -66,6 +66,7 @@ anchor, printing a link for each step. It also runs in [`live.yml`](.github/work
 | 36 | A QR payment whose outcome Horizon does not report is neither paid twice nor refunded while it may still land | `web/test/submit.test.ts`; [`docs/lessons.md`](docs/lessons.md) | v1.6 |
 | 37 | Anyone can try to take 25 testnet USDC with a false payment claim; the rail's attestor key is Reclaim's, and the payee is at a reserved TLD, so no honest payment wins it | offer #17, listed in [`354d71bd…`](https://stellar.expert/explorer/testnet/tx/354d71bd30a16b21e3289187969abdef70a9d60ccf5fc7fee400de15635f0644); [`/bounty`](https://titian-orbit.vercel.app/bounty); `buy-page` job in [`live.yml`](.github/workflows/live.yml) | v1.6 |
 | 38 | A link asks someone else to pay a local QR code from their bank | [`/request`](https://titian-orbit.vercel.app/request); `web/test/ask-qr.test.ts`; `buy-page` job in [`live.yml`](.github/workflows/live.yml) | v1.6 |
+| 40 | A large order can be paid in two tranches from the browser, each released on its own proof | [`tw-tranches.ts`](web/scripts/tw-tranches.ts) against the live site: releases [`b131eb82…`](https://stellar.expert/explorer/testnet/tx/b131eb82f931ba8037bf653ec18b778577172bb18c3f206624248abf1799bc95) and [`5da1fe2d…`](https://stellar.expert/explorer/testnet/tx/5da1fe2d8cb1901206d08220a01d9715498832f7ee9ce9df6ffee598b3b11fee) | v1.6 |
 
 ## Not claimed
 

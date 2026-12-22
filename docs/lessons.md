@@ -28,4 +28,7 @@ Our own live check found this one. Horizon answered 504 to a QR payment, the anc
 refunded the buyer. That time the payment never landed. Had it landed, the anchor would have paid twice. Now the
 payment's hash and time bound are written down before it goes out, and a refund goes out only when the ledger shows the
 payment failed or can no longer land (`fate` in `web/src/lib/submit.ts`, with a test). The same run showed two orders reserved at
-once breaking each other, so the anchor's key now sends one transaction at a time (`turn` in `web/src/lib/ramp.ts`).
+once breaking each other, so the anchor's key now sends one transaction at a time (`turn` in `web/src/lib/ramp.ts`). That queue then became
+the bottleneck: at one transaction per ledger, a buyer waited over 90 seconds for a release while others reserved. Calls
+that need nobody's signature in particular (`fulfill`, `finalize`, escrow proofs) now go out from channel accounts
+(`web/src/lib/channels.ts`), and only calls the anchor must sign still queue.
