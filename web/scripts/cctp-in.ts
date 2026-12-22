@@ -24,9 +24,18 @@ const arc = SOURCES[26];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const horizon = new Horizon.Server("https://horizon-testnet.stellar.org");
 
+// Arc's public RPC turns eth_sendRawTransaction away at times ("method not supported"): the same signed bytes then go
+// through another public endpoint, which cannot do anything else with them
+const at = (url: string) => new JsonRpcProvider(url, arc.chainId, { staticNetwork: true });
+const arcRpc = at(process.env.ARC_RPC ?? arc.rpc), spare = at("https://arc-testnet.drpc.org");
+const ask = arcRpc.send.bind(arcRpc);
+arcRpc.send = (method, params) => ask(method, params).catch((e) => {
+  if (method === "eth_sendRawTransaction" && /not supported/.test(String(e.message))) return spare.send(method, params);
+  throw e;
+});
 // the EVM wallet on Arc, funded by step 1
-const evm = Wallet.createRandom().connect(new JsonRpcProvider(process.env.ARC_RPC ?? arc.rpc, arc.chainId, { staticNetwork: true }));
-execFileSync(process.execPath, ["scripts/cctp-buy.ts", base], { stdio: "inherit", env: { ...process.env, DOMAIN: "26", EVM: evm.address } });
+const evm = Wallet.createRandom().connect(arcRpc);
+execFileSync(process.execPath, ["scripts/cctp-buy.ts", base], { stdio: "inherit", env: { ...process.env, DOMAIN: "26", EVM: evm.address, ...(QR ? { BUY_USDC: "6" } : {}) } });
 const usdc = new Contract(arc.usdc, ["function approve(address,uint256) returns (bool)", "function balanceOf(address) view returns (uint256)"], evm);
 let bal = 0n;
 for (let t = 0; t < 60 && bal === 0n; t++) { bal = await usdc.balanceOf(evm.address); if (!bal) await sleep(5000); }
@@ -53,8 +62,8 @@ if (QR) {
   const c = TransactionBuilder.fromXDR((await (await fetch(`${auth}?account=${kp.publicKey()}`)).json()).transaction, Networks.TESTNET);
   c.sign(kp);
   jwt = (await (await fetch(auth, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ transaction: c.toXDR() }) })).json()).token;
-  // 18 BRL: within the 5 USDC step 1 bought, with room for the rate and Circle's fee to move
-  quote = await cashout({ action: "quote", country: "BR", amount: 18, via: "cctp" });
+  // the sample code asks for 25 BRL whatever we pass: step 1 bought 6 USDC, so Circle's fee can move
+  quote = await cashout({ action: "quote", country: "BR", via: "cctp" });
   console.log(`QR quote: ${quote!.usdc} USDC to ${quote!.to}`);
 }
 
