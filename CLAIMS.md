@@ -19,7 +19,7 @@ anchor, printing a link for each step. It also runs in [`live.yml`](.github/work
 | 5 | A replayed older transfer, and an edited signed record, are refused | error #17 "payment is older than the intent" and #11 "proof not signed by a trusted attestor", `npm run judge` | v1.5 |
 | 6 | The same payment cannot be used twice | error #18 "this payment was already used"; contract tests in [`contracts/ramp/src/test.rs`](contracts/ramp/src/test.rs) | v1.4 |
 | 7 | Real Reclaim proofs verify, including a PayPal sandbox payment | `cargo test verifies_real_reclaim_attestor_signature` and `verifies_a_real_paypal_sandbox_payment_proof`; proof files in [`docs/paypal-proof-7.json`](docs/paypal-proof-7.json) | v1.4 |
-| 8 | A real-rail order settled end to end: a 2.00 USD PayPal sandbox payment proven by Reclaim's public attestor | order #7 on contract v1.3.1, tx [`d9bcbe70…`](https://stellar.expert/explorer/testnet/tx/d9bcbe708d936bbb2d9f30a881b36ddebbb72a3cf4d058a054881d174937014a) | v1.4 |
+| 8 | A real-rail order settled end to end: a 2.00 USD PayPal sandbox payment proven by Reclaim's public attestor | order #38 on the app's contract v1.5, tx [`c3de54a8…`](https://stellar.expert/explorer/testnet/tx/c3de54a8264c810ff8a8fe9e6fed90d24128f3ab63e55c82d542e373cedbaa4b), claim in [`docs/paypal-proof-38.json`](docs/paypal-proof-38.json); earlier, order #7 on v1.3.1, tx [`d9bcbe70…`](https://stellar.expert/explorer/testnet/tx/d9bcbe708d936bbb2d9f30a881b36ddebbb72a3cf4d058a054881d174937014a) | v1.5 |
 
 ## Cross-chain
 

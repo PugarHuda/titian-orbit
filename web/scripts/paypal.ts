@@ -121,7 +121,9 @@ if (cmd === "hash") {
       body: JSON.stringify({ claimData: c, signatures: ["0x" + proof.signatures[0].toString("hex")] }),
     });
     console.log("relay", r.status, await r.text());
+    if (!r.ok) process.exitCode = 1;
   }
+  process.exit(); // the attestor client keeps its socket open, so Node would never exit by itself
 } else {
   throw new Error("usage: hash | prove <intentId> <txId>");
 }

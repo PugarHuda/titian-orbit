@@ -96,7 +96,7 @@ address whose signer is the passkey); "Use a passkey" on `/cashout` derives an o
 - **When a proof is impossible:** a staked, randomly drawn 2-of-3 jury with appeals, bonds and slashing decides.
 - **Any Stellar wallet** sees an ordinary anchor: SDF's anchor test suite runs against the live site every 6 hours
   on SEP-1, 6, 10, 12, 24, 31 and 38: 128 pass, 0 fail.
-- **Real rail:** a PayPal (sandbox) payment, proven by Reclaim's public attestor, settled on contract v1.3.1 (order #7, before the v1.4 switch).
+- **Real rail:** a PayPal (sandbox) payment, proven by Reclaim's public attestor, settled on the app's contract v1.5 (order #38, [`c3de54a8…`](https://stellar.expert/explorer/testnet/tx/c3de54a8264c810ff8a8fe9e6fed90d24128f3ab63e55c82d542e373cedbaa4b)).
 
 ```mermaid
 flowchart TD
@@ -133,13 +133,14 @@ below do the same by hand.
    press **Try the real PayPal proof**.
 6. `cargo test` in `contracts/ramp` (56 tests) verifies three real Reclaim proofs. Two of them were made on 2026-12-20
    against Reclaim's public attestor, and one of those is a PayPal payment.
-7. **A real rail, end to end** (on contract v1.3.1, the app's until 2026-12-20; v1.4's offer #2 is the same PayPal rail): offer #2 sold USDC for PayPal (sandbox) dollars. Order #7
-   was paid with a real 2.00 USD sandbox payment (`6KU7280522920972N`). Reclaim's public attestor proved it, the proof
+7. **A real rail, end to end** (on contract v1.5, 2026-12-22): offer #3 sells USDC for PayPal (sandbox) dollars. Order #38
+   was paid with a 2.00 USD sandbox payment (`5KA25294KP0000708`). Reclaim's public attestor proved it, the proof
    went through the site's public relay (`/api/reclaim/callback`, which holds no say over the result), and the
-   contract checked it and released the USDC in tx
-   [`d9bcbe70…`](https://stellar.expert/explorer/testnet/tx/d9bcbe708d936bbb2d9f30a881b36ddebbb72a3cf4d058a054881d174937014a).
-   A signed claim for that payment is in [`docs/paypal-proof-7.json`](docs/paypal-proof-7.json); `/verify` checks it
-   in the browser. (The first PayPal order, #0 on the previous deployment, settled in
+   contract checked it and released the USDC 59 seconds after the payment, in tx
+   [`c3de54a8…`](https://stellar.expert/explorer/testnet/tx/c3de54a8264c810ff8a8fe9e6fed90d24128f3ab63e55c82d542e373cedbaa4b).
+   A signed claim for that payment is in [`docs/paypal-proof-38.json`](docs/paypal-proof-38.json); `/verify` checks it
+   in the browser. (Earlier PayPal orders on older deployments: #7 on v1.3.1 in
+   [`d9bcbe70…`](https://stellar.expert/explorer/testnet/tx/d9bcbe708d936bbb2d9f30a881b36ddebbb72a3cf4d058a054881d174937014a), and #0 in
    [`97f4e674…`](https://stellar.expert/explorer/testnet/tx/97f4e674899856cb5083e8c747f4347c6b4b8a538dc5e5d10837c69f1935343d).)
 8. **Cash out, the way a wallet does it:** https://titian-orbit.vercel.app/withdraw → **Try it with a test wallet**. The page
    plays the wallet (Friendbot, 20 USDC from the DEX, SEP-10, SEP-24 withdraw), then you list the USDC as a cash-out
