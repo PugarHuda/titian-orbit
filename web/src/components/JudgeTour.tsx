@@ -8,6 +8,7 @@ import { Asset, BASE_FEE, Horizon, Keypair, Memo, Operation, TransactionBuilder 
 import { EXPERT, HORIZON_URL, PASSPHRASE, USDC_ISSUER } from "@/lib/config";
 import { signIn } from "@/lib/wallet";
 import { useT } from "./Lang";
+import { submitTx } from "@/lib/submit";
 
 type Row = { title: string; text: string; ok?: boolean; link?: [string, string] };
 type Offer = { id: number; seller: string; currency: string; available: number; min: number; max: number; paused: boolean; gated: boolean };
@@ -46,7 +47,7 @@ export function JudgeTour() {
         .addOperation(Operation.pathPaymentStrictReceive({ sendAsset: Asset.native(), sendMax: "500", destination: kp.publicKey(), destAsset: usdc, destAmount: "20" }))
         .setTimeout(120).build();
       setup.sign(kp);
-      await h.submitTransaction(setup);
+      await submitTx(h, setup);
       const jwt = await signIn(kp.publicKey(), async (xdr) => { const t = TransactionBuilder.fromXDR(xdr, PASSPHRASE); t.sign(kp); return t.toXDR(); });
       add({ title: "Test wallet", text: `${kp.publicKey().slice(0, 6)}… funded, 20 test USDC from the DEX, signed in with SEP-10.`, ok: true, link: [`${EXPERT}/account/${kp.publicKey()}`, "account"] });
 
@@ -86,7 +87,7 @@ export function JudgeTour() {
         .addMemo(Memo.hash(Array.from(atob(w.memo), (c) => c.charCodeAt(0).toString(16).padStart(2, "0")).join("")))
         .setTimeout(60).build();
       pay.sign(kp);
-      await h.submitTransaction(pay);
+      await submitTx(h, pay);
       let s = { status: "pending_user_transfer_start", message: "", more_info_url: "" };
       for (let k = 0; k < 20 && s.status === "pending_user_transfer_start"; k++) {
         await new Promise((r) => setTimeout(r, 3000));
@@ -101,7 +102,7 @@ export function JudgeTour() {
       } else {
         const gt = TransactionBuilder.fromXDR(g.xdr, PASSPHRASE);
         gt.sign(kp);
-        const sent = await h.submitTransaction(gt);
+        const sent = await submitTx(h, gt);
         const st = await post<{ statusLabel: string }>("/api/gaian", { action: "settle", orderId: g.orderId, hash: sent.hash });
         add({ title: "Pay a PIX QR (Gaian)", text: `${g.usdc} USDC paid a ${g.fiat} ${g.fiatCurrency} PIX code through Gaian's sandbox (payout simulated): ${st.statusLabel}.`, ok: st.statusLabel === "completed", link: [`${EXPERT}/tx/${sent.hash}`, "payment"] });
       }
@@ -117,7 +118,7 @@ export function JudgeTour() {
           .addMemo(Memo.text(q.memo))
           .setTimeout(60).build();
         dep.sign(kp);
-        const d = await h.submitTransaction(dep);
+        const d = await submitTx(h, dep);
         add({ title: "Into the treasury (Fystack)", text: `${q.usdc} USDC sent to the anchor's Fystack MPC wallet ${q.to.slice(0, 6)}… with memo ${q.memo}, for a ${q.fiat} ${q.fiatCurrency} PIX code.`, ok: true, link: [`${EXPERT}/tx/${d.hash}`, "deposit"] });
         const c = await post<{ deposit: { status: string }; payment: string; gaian: { statusLabel: string }; usdc: string; refill: { status: string; auto_approved?: boolean; error?: string } }>("/api/cashout", { action: "settle", memo: q.memo, hash: d.hash });
         add({ title: "Paid out (Gaian)", text: `Fystack credited the deposit (${c.deposit.status}); the anchor paid the PIX code with ${c.usdc} USDC through Gaian: ${c.gaian.statusLabel}.`, ok: c.gaian.statusLabel === "completed", link: [`${EXPERT}/tx/${c.payment}`, "payment"] });
@@ -132,7 +133,7 @@ export function JudgeTour() {
           .addOperation(Operation.payment({ destination: offer.seller, asset: usdc, amount: left }))
           .setTimeout(60).build();
         back.sign(kp);
-        const sent = await h.submitTransaction(back);
+        const sent = await submitTx(h, back);
         add({ title: "Recycle", text: `The test wallet's ${Number(left)} leftover USDC went back to the demo seller, so the next run finds the same liquidity.`, ok: true, link: [`${EXPERT}/tx/${sent.hash}`, "transaction"] });
       }
     } catch (e) {

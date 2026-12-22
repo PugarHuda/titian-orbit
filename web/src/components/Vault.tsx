@@ -6,6 +6,7 @@ import { Asset, BASE_FEE, Horizon, Operation, TransactionBuilder } from "@stella
 import { EXPERT, HORIZON_URL, PASSPHRASE, USDC_ISSUER } from "@/lib/config";
 import { connectWallet, signIn, signWith } from "@/lib/wallet";
 import { useT } from "./Lang";
+import { submitTx } from "@/lib/submit";
 
 type V = { address: string; balance: string };
 
@@ -42,7 +43,7 @@ export function Vault() {
     const tx = new TransactionBuilder(await h.loadAccount(s!.account), { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
       .addOperation(Operation.payment({ destination: v!.address, asset: new Asset("USDC", USDC_ISSUER), amount: amt }))
       .setTimeout(120).build();
-    const sent = await h.submitTransaction(TransactionBuilder.fromXDR(await sign(s!.account)(tx.toXDR()), PASSPHRASE));
+    const sent = await submitTx(h, TransactionBuilder.fromXDR(await sign(s!.account)(tx.toXDR()), PASSPHRASE));
     setMsg(`${amt} USDC → vault: ${sent.hash.slice(0, 10)}…`);
     setV((await api<{ vault: V }>(s!.jwt)).vault);
   });

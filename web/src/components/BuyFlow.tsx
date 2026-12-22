@@ -12,6 +12,7 @@ import { CctpRoute, CctpStatus, PayoutRoute, signEntries } from "./CctpRoute";
 import { QrFields, QrPayout, type QrQuote, routeToQr } from "./BankQr";
 import { payQr } from "@/lib/payQr";
 import { useNow } from "@/lib/useNow";
+import { submitTx } from "@/lib/submit";
 
 type OfferRow = {
   id: number; seller: string; currency: string; price: number; fair: number | null; provider: string; rail: string; available: number;
@@ -202,7 +203,7 @@ export function BuyFlow({
   async function sponsored(account: string, sign: (xdr: string) => Promise<string>) {
     const { Horizon, TransactionBuilder } = await import("@stellar/stellar-sdk");
     const { xdr } = await post<{ xdr: string }>("/api/sponsor", { account });
-    await new Horizon.Server(HORIZON_URL).submitTransaction(TransactionBuilder.fromXDR(await sign(xdr), PASSPHRASE));
+    await submitTx(new Horizon.Server(HORIZON_URL), TransactionBuilder.fromXDR(await sign(xdr), PASSPHRASE));
   }
 
   async function sponsorWallet() {

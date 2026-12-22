@@ -8,6 +8,7 @@ import { connectWallet, signIn, signWith } from "@/lib/wallet";
 import { SellerEscrow } from "./SellerEscrow";
 import { useT } from "./Lang";
 import { ReceiptHash } from "./ReceiptHash";
+import { submitTx } from "@/lib/submit";
 
 const CURRENCIES = ["EUR", "GBP", "BRL", "MXN", "ARS", "CHF", "CAD", "THB"];
 const USDC = new Asset("USDC", USDC_ISSUER);
@@ -162,7 +163,7 @@ export function SellForm({ withdraw: w24 }: { withdraw?: { token: string; txid: 
     if (!acct.balances.some((b) => "asset_code" in b && b.asset_code === "USDC")) tb.addOperation(Operation.changeTrust({ asset: USDC }));
     tb.addOperation(Operation.pathPaymentStrictReceive({ sendAsset: Asset.native(), sendMax: "1500", destination: addr, destAsset: USDC, destAmount: "200" }));
     const { signedTxXdr } = await sign(tb.build().toXDR(), addr);
-    const res = await h.submitTransaction(TransactionBuilder.fromXDR(signedTxXdr, PASSPHRASE));
+    const res = await submitTx(h, TransactionBuilder.fromXDR(signedTxXdr, PASSPHRASE));
     return { text: "Swapped testnet XLM for 200 USDC on the Stellar DEX.", hash: res.hash };
   });
 

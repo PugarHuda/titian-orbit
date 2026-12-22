@@ -7,6 +7,7 @@ import { Asset, BASE_FEE, Horizon, Keypair, Operation, TransactionBuilder } from
 import { HORIZON_URL, PASSPHRASE, USDC_ISSUER } from "@/lib/config";
 import { signIn } from "@/lib/wallet";
 import { useT } from "./Lang";
+import { submitTx } from "@/lib/submit";
 
 export function WithdrawDemo() {
   const t = useT();
@@ -28,7 +29,7 @@ export function WithdrawDemo() {
         .addOperation(Operation.pathPaymentStrictReceive({ sendAsset: Asset.native(), sendMax: "500", destination: kp.publicKey(), destAsset: usdc, destAmount: "20" }))
         .setTimeout(120).build();
       tx.sign(kp);
-      await h.submitTransaction(tx);
+      await submitTx(h, tx);
       setStep("Signing in with SEP-10…");
       const jwt = await signIn(kp.publicKey(), signLocal);
       setStep("Starting a SEP-24 withdrawal…");
