@@ -1,7 +1,8 @@
 // Trustless Work (escrow-as-a-service) over its REST API: every call returns an unsigned XDR,
 // which the role's key signs (a server key, or the seller's wallet) and the API submits.
-import { Keypair, Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
-import { PASSPHRASE, USDC_ISSUER } from "./config.ts";
+import { Keypair, Transaction, TransactionBuilder, rpc, scValToNative } from "@stellar/stellar-sdk";
+import { PASSPHRASE, RPC_URL, USDC_ISSUER } from "./config.ts";
+import { turn } from "./ramp.ts";
 
 export const TW_API = "https://dev.api.trustlesswork.com";
 export const TW_VIEWER = "https://viewer.trustlesswork.com";
@@ -22,11 +23,27 @@ async function call(path: string, body: unknown) {
 /** Unsigned XDR for one Trustless Work action. */
 export const build = async (path: string, body: unknown): Promise<string> => (await call(path, body)).unsignedTransaction;
 
+/** A timeout says nothing about the transaction, only that nobody waited long enough: look for it on the ledger
+ *  before reporting a failure. Any other error is passed on. A deploy's return value is the new escrow's id. */
+export async function landed(hash: string, e: Error, server: Pick<rpc.Server, "getTransaction"> = new rpc.Server(RPC_URL), wait = 3000): Promise<{ contractId?: string }> {
+  if (!/time(d )?.?out|50[234]/i.test(`${e.name} ${e.message}`)) throw e;
+  for (let n = 0; n < 12; n++) {
+    const t = await server.getTransaction(hash).catch(() => null);
+    if (t?.status === "FAILED") throw e;
+    if (t?.status === "SUCCESS") {
+      const v: unknown = t.returnValue && scValToNative(t.returnValue);
+      return typeof v === "string" && /^C[A-Z2-7]{55}$/.test(v) ? { contractId: v } : {};
+    }
+    await new Promise((r) => setTimeout(r, wait));
+  }
+  throw e;
+}
+
 /** Submits a signed XDR; for a deploy the reply carries the new escrow's contract id. */
 export async function submit(signedXdr: string) {
-  const sent = await call("/helper/send-transaction", { signedXdr });
-  if (sent.status && sent.status !== "SUCCESS") throw new Error(`Trustless Work: ${sent.message ?? sent.status}`);
   const hash = Buffer.from(TransactionBuilder.fromXDR(signedXdr, PASSPHRASE).hash()).toString("hex");
+  const sent = await call("/helper/send-transaction", { signedXdr }).catch((e) => landed(hash, e));
+  if (sent.status && sent.status !== "SUCCESS") throw new Error(`Trustless Work: ${sent.message ?? sent.status}`);
   return { ...sent, hash, contractId: (sent.contractId ?? sent.escrow?.contractId) as string | undefined };
 }
 
@@ -40,12 +57,13 @@ export function checkTwTx(tx: Transaction, signer: string, contractId?: string) 
   if (hf.invoke_contract?.contract_address !== contractId) throw new Error("Trustless Work returned a call to another contract");
 }
 
-async function run(path: string, body: unknown, kp: Keypair) {
+// built inside the key's queue: the API puts the account's next sequence number in, which an order may use meanwhile
+const run = (path: string, body: unknown, kp: Keypair) => turn(kp.publicKey(), async () => {
   const tx = TransactionBuilder.fromXDR(await build(path, body), PASSPHRASE) as Transaction;
   checkTwTx(tx, kp.publicKey(), (body as { contractId?: string }).contractId);
   tx.sign(kp);
   return submit(tx.toXDR());
-}
+});
 
 /** The bank-transfer terms, written into the escrow so the buyer reads them from Trustless Work. */
 export const termsText = (fiat: string, currency: string, payee: string) => `Pay ${fiat} ${currency} to ${payee} by bank transfer, then prove it on Titian`;

@@ -85,7 +85,7 @@ export function Bounty() {
       </section>
       <section className="panel light">
         <h2>{t("What you are up against")}</h2>
-        <table className="kv" style={{ fontSize: "0.85rem", wordBreak: "break-all" }}>
+        <table className="kv" style={{ fontSize: "0.85rem", wordBreak: "break-all", borderSpacing: "10px 2px", borderCollapse: "separate" }}>
           <tbody>
             <tr><td>{t("Payee")}</td><td><code>{BOUNTY.payee}</code></td></tr>
             <tr><td>{t("Attestor")}</td><td><code>0x244897572368eadf65bfbc5aec98d8e5443a9072</code></td></tr>
@@ -94,7 +94,7 @@ export function Bounty() {
         </table>
         <ul className="checks">
           <li>{t("Reclaim's public attestor signs for this rail. Titian does not hold its key, so we could not take this prize either.")}</li>
-          <li>{t("You need not use this page: `fulfill` is open to anyone, from any account.")}</li>
+          <li>{t("You need not use this page: the contract's fulfill call is open to anyone, from any account.")}</li>
           <li>{t("Our own demo bank is not part of the challenge: its attestor is a test key we hold.")}</li>
           <li>{t("Testnet USDC has no cash value. An order left unpaid expires after an hour and the USDC goes back in the pot.")}</li>
         </ul>

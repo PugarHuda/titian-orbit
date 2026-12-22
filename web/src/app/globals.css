@@ -246,6 +246,7 @@ details summary { cursor: pointer; font-size: 0.84rem; color: #c9cdcb; margin-to
 .panel.light .sub { color: var(--ink-soft); }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
 .field { display: grid; gap: 6px; margin-top: 16px; }
+.field input[type="file"] { min-width: 0; width: 100%; box-sizing: border-box; }
 .field label { font-size: 0.86rem; color: #c9cdcb; }
 .field input, .field select, .field textarea {
   font: inherit; font-size: 1rem; color: #f1f2ef; background: var(--panel-2); border: 1px solid #3a3e3d; border-radius: 4px; padding: 11px 12px;
