@@ -20,6 +20,7 @@ import { fy, fystackReady, withdraw, withdrawal } from "./fystack.ts";
 import { type Market, MARKETS, call, gaianReady, marketOf, marketsOf, orderQr, parseQr, settleQr, userFor, waitApproved } from "./gaian.ts";
 import { kv, limited } from "./http.ts";
 import { submitFresh } from "./ramp.ts";
+import { Unsure, fate } from "./submit.ts";
 import POLICY from "./fystack-policy.json" with { type: "json" };
 
 export const USDC_ASSET = "e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b"; // Fystack's id for Circle testnet USDC
@@ -237,11 +238,29 @@ export const refundOp = (account: string, amount: string, canTake: boolean) => {
     : Operation.createClaimableBalance({ asset: usdc, amount, claimants: [new Claimant(account, Claimant.predicateUnconditional())] });
 };
 
+// What was about to be sent for a memo, written down before it goes out. Without the note nothing is sent.
+async function note(memo: string, what: "paying" | "refunding", v: object) {
+  if (!(await kv([["SET", `${key(memo)}:${what}`, JSON.stringify(v), "EX", String(30 * 86400)]]))) throw new Error("the payout could not be recorded, so it was not sent");
+}
+async function noted<T>(memo: string, what: "paying" | "refunding"): Promise<T | null> {
+  const r = await kv([["GET", `${key(memo)}:${what}`]]);
+  if (!r) throw new Error("the payout records cannot be read right now: try again in a minute");
+  return typeof r[0] === "string" ? JSON.parse(r[0]) : null;
+}
+
 /** A cash-out that cannot be paid out is refunded at once from the hot account (the user does not
  *  wait for anyone), and the treasury then refills the hot account under the same policy. */
 async function refund(p: Pending, memo: string, amount: string, why: string) {
   const kp = anchorKeypair();
   const h = new Horizon.Server(HORIZON_URL);
+  // a refund sent before whose fate was unknown then: it counts if it landed, and is sent again only once it cannot
+  const old = await noted<{ hash: string; until: number; as: string; why: string }>(memo, "refunding");
+  if (old) {
+    why = old.why;
+    const f = await fate(h, old.hash, old.until);
+    if (f === "waiting") throw new Error("the refund is on its way: check again in a minute");
+    if (f === "landed") return { refunded: amount, refund: old.hash, as: old.as, reason: why };
+  }
   // a sender who has dropped the USDC trustline since (or paid with XLM and never had one) cannot
   // take a payment: the refund becomes a claimable balance only they can claim, whenever they add it back
   const user = await h.loadAccount(p.account).catch(() => null);
@@ -251,10 +270,11 @@ async function refund(p: Pending, memo: string, amount: string, why: string) {
     .addMemo(Memo.text(`refund ${memo}`.slice(0, 28)))
     .setTimeout(60).build();
   tx.sign(kp);
-  const sent = await submitFresh(kp, tx);
-  if (byMuxedId(p)) return { refunded: amount, refund: sent.hash, as: canTake ? "payment" : "claimable balance", reason: why };
+  const as = canTake ? "payment" : "claimable balance";
+  const sent = await submitFresh(kp, tx, (t) => note(memo, "refunding", { hash: Buffer.from(t.hash()).toString("hex"), until: Number(t.timeBounds?.maxTime ?? 0), as, why }));
+  if (byMuxedId(p)) return { refunded: amount, refund: sent.hash, as, reason: why };
   const refill = await refillHot(amount, `${memo}:refund`, `Titian refill after refunding cash-out ${memo}: ${why}`.slice(0, 200));
-  return { refunded: amount, refund: sent.hash, as: canTake ? "payment" : "claimable balance", reason: why, refill };
+  return { refunded: amount, refund: sent.hash, as, reason: why, refill };
 }
 
 /** Gaian builds the payout transaction; the anchor signs it only if it is nothing but USDC payments
@@ -288,23 +308,30 @@ async function payOut(p: Pending, memo: string, hash: string) {
   // The hot account pays Gaian: the order's own XDR, memo included, signed by the anchor.
   const kp = anchorKeypair();
   let o: Awaited<ReturnType<typeof orderQr>>, sent: { hash: string };
-  // a settle that died after paying resumes from here; one that died while paying is never paid twice
-  const before = (await kv([["GET", `${key(memo)}:paying`]]))?.[0];
-  if (before === "1") throw new Error("a payout for this memo was interrupted while it was being sent: the operator checks the ledger before anything else moves");
-  if (typeof before === "string") ({ o, sent } = JSON.parse(before));
-  else try {
+  const giveBack = async (why: string) => finish({ ...base, status: "refunded", ...(await refund(p, memo, received.amount, why)) });
+  if (await noted(memo, "refunding")) return giveBack("");
+  // Horizon can answer 504 for a payment that lands a moment later. So the payment is noted before it goes out, and a
+  // settle that cannot tell what became of it asks the ledger: never a second payment, nor a refund beside it.
+  const before = await noted<{ o: typeof o; sent: { hash: string }; until?: number } | 1>(memo, "paying");
+  if (before === 1) throw new Error("a payout for this memo was interrupted while it was being sent: the operator checks the ledger before anything else moves");
+  if (before) {
+    const f = before.until === undefined ? "landed" : await fate(new Horizon.Server(HORIZON_URL), before.sent.hash, before.until);
+    if (f === "waiting") throw new Error("the payment for this QR is on its way: check again in a minute");
+    if (f === "dead") return giveBack("the payment for the QR did not reach the ledger");
+    ({ o, sent } = before);
+  } else try {
     if (Number(received.amount) < Number(p.usdc)) throw new Error(`only ${received.amount} of ${p.usdc} USDC was released`);
     o = await orderQr(kp.publicKey(), p.qr, p.amount, p.country);
     const tx = TransactionBuilder.fromXDR(o.xdr, PASSPHRASE) as Transaction;
     checkGaianTx(tx, kp.publicKey(), Number(received.amount));
     tx.sign(kp);
-    await kv([["SET", `${key(memo)}:paying`, "1", "EX", String(30 * 86400)]]);
-    sent = await submitFresh(kp, tx as Transaction);
-    await kv([["SET", `${key(memo)}:paying`, JSON.stringify({ o, sent: { hash: sent.hash } }), "EX", String(30 * 86400)]]);
+    sent = await submitFresh(kp, tx, (t) => note(memo, "paying", { o, sent: { hash: Buffer.from(t.hash()).toString("hex") }, until: Number(t.timeBounds?.maxTime ?? 0) }));
   } catch (e) {
+    if (e instanceof Unsure) throw new Error("the payment for this QR is on its way: check again in a minute");
     // nothing left the hot account: give the user their USDC back
-    return finish({ ...base, status: "refunded", ...(await refund(p, memo, received.amount, `the QR could not be paid: ${(e as Error).message}`)) });
+    return giveBack(`the QR could not be paid: ${(e as Error).message}`);
   }
+  await note(memo, "paying", { o, sent });
   const gaian = await settleQr(o.orderId, sent.hash);
   if (gaian.statusLabel === "failed" || gaian.statusLabel === "refunded") {
     // Gaian sends a failed order's USDC back to the anchor; the anchor refunds the user now

@@ -38,7 +38,7 @@ const pay = new TransactionBuilder(await h.loadAccount(kp.publicKey()), { fee: B
 pay.sign(kp);
 await bump();
 const r = await submitFresh(kp, pay);
-assert.ok(r.successful);
+assert.ok((await h.transactions().transaction(r.hash).call()).successful);
 console.log("classic: resequenced and landed", r.hash);
 
 // five Soroban sends from the one key at once: the queue holds one transaction per account, so

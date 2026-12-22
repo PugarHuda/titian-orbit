@@ -1,5 +1,7 @@
 import { Address, Horizon, Keypair, Transaction, TransactionBuilder, contract, hash, nativeToScVal, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { CONTRACT_ID, HORIZON_URL, PASSPHRASE, RPC_URL } from "./config.ts";
+import { kv } from "./http.ts";
+import { submitTx } from "./submit.ts";
 
 // The contract spec is read from the chain, so these clients always match the deployed wasm.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -30,34 +32,63 @@ async function resign(t: contract.AssembledTransaction<unknown>, sign: SignFn) {
 // still not in a ledger after its time bound, or turned away because the queue already holds a
 // transaction from this account (TRY_AGAIN_LATER) or this very one (DUPLICATE)
 const retryable = (e: unknown) => /Waited \d+ seconds for transaction to complete|"status": "(TRY_AGAIN_LATER|DUPLICATE)"/.test(String((e as Error)?.message ?? ""));
+/** One transaction at a time per server key, across server instances (a Redis lock). Two orders reserved at once used
+ *  one sequence number, and the second one's simulation predated the first, so it trapped on-chain. Without Redis, or
+ *  after 40 s in the queue, it goes out anyway and the retries below sort it out.
+ *  ponytail: one lock, about one transaction per ledger; channel accounts if the anchor ever needs more. */
+export async function turn<T>(key: string, run: (waited: boolean) => Promise<T>): Promise<T> {
+  const k = `titian:turn:${key}`, start = Date.now();
+  let since = 0, waited = false;
+  for (; Date.now() - start < 40_000; waited = true) {
+    const r = await kv([["SET", k, "1", "NX", "EX", "60"]]);
+    if (!r) break;
+    if (r[0] === "OK") { since = Date.now(); break; }
+    await new Promise((x) => setTimeout(x, 300 + Math.random() * 300));
+  }
+  try {
+    return await run(waited);
+  } finally {
+    // past its 60 s the lock may be someone else's
+    if (since && Date.now() - since < 55_000) await kv([["DEL", k]]);
+  }
+}
+
 contract.AssembledTransaction.prototype.send = async function (this: contract.AssembledTransaction<unknown>, watcher?: Parameters<typeof send>[0]) {
   const sign = this.options.signTransaction;
   // a browser wallet would ask its user again for every rebuild: only server keys are re-signed
   const canResign = typeof window === "undefined" && typeof sign === "function" && !!this.signed;
-  if (canResign) {
-    this.options = { ...this.options, timeoutInSeconds: SEND_TIMEOUT };
-    await resign(this, sign as SignFn);
-  }
-  for (let n = 0; ; n++) {
-    let sent: Awaited<ReturnType<typeof send>>;
-    try {
-      sent = await send.call(this, watcher);
-    } catch (e) {
-      if (n >= 4 || !canResign || !(badSeq(e) || retryable(e))) throw e;
-      await new Promise((r) => setTimeout(r, (500 + Math.random() * 1500) * (n + 1)));
-      await resign(this, sign as SignFn);
-      continue;
-    }
-    if (sent.getTransactionResponse?.status !== "FAILED") return sent;
-    // A failed transaction changed nothing, so sending it again is safe. The usual cause: what the
-    // call reads moved between simulation and ledger (Reflector posts a price round every 5 minutes),
-    // so its footprint is stale. Simulated afresh, it lands, or throws the contract's real reason.
-    if (n >= 4 || !canResign) throw new Error("the transaction failed on-chain: please try again");
+  const again = async () => {
     await this.simulate();
     void this.simulationData; // throws if the contract now refuses the call
     this.signed = this.built;
     await resign(this, sign as SignFn);
-  }
+  };
+  const go = async (waited: boolean) => {
+    if (canResign) {
+      this.options = { ...this.options, timeoutInSeconds: SEND_TIMEOUT };
+      await (waited ? again() : resign(this, sign as SignFn));
+    }
+    for (let refused = 0, failed = 0; ; ) {
+      let sent: Awaited<ReturnType<typeof send>>;
+      try {
+        sent = await send.call(this, watcher);
+      } catch (e) {
+        if (refused >= 4 || !canResign || !(badSeq(e) || retryable(e))) throw e;
+        refused++;
+        await new Promise((r) => setTimeout(r, (500 + Math.random() * 1500) * refused));
+        await resign(this, sign as SignFn);
+        continue;
+      }
+      if (sent.getTransactionResponse?.status !== "FAILED") return sent;
+      // A failed transaction changed nothing, so sending it again is safe. The usual cause: what the
+      // call reads moved between simulation and ledger (Reflector posts a price round every 5 minutes),
+      // so its footprint is stale. Simulated afresh, it lands, or throws the contract's real reason.
+      if (failed >= 4 || !canResign) throw new Error("the transaction failed on-chain: please try again");
+      failed++;
+      await again();
+    }
+  };
+  return canResign ? turn(this.signed!.source, go) : go(false);
 };
 
 const opsOf = (tx: Transaction): xdr.Operation[] => tx.tx.operations;
@@ -69,12 +100,13 @@ const badSeq = (e: unknown) => {
 
 /** Submits a classic transaction signed by `kp`; if its sequence number was used meanwhile by
  *  another request on the same key, rebuilds it (same operations, memo and time bounds) on the
- *  fresh sequence and resubmits, up to twice. */
-export async function submitFresh(kp: Keypair, tx: Transaction) {
+ *  fresh sequence and resubmits, up to twice. Throws `Unsure` when it may have landed (see submit.ts). */
+export const submitFresh = (kp: Keypair, tx: Transaction, before?: (tx: Transaction) => Promise<void>) => turn(kp.publicKey(), async () => {
   const h = new Horizon.Server(HORIZON_URL);
   for (let n = 0; ; n++) {
     try {
-      return await h.submitTransaction(tx);
+      await before?.(tx); // a caller that must know afterwards what became of it notes its hash here
+      return await submitTx(h, tx);
     } catch (e) {
       if (n >= 2 || !badSeq(e)) throw e;
       await new Promise((r) => setTimeout(r, 300 + Math.random() * 700));
@@ -85,7 +117,7 @@ export async function submitFresh(kp: Keypair, tx: Transaction) {
       tx.sign(kp);
     }
   }
-}
+});
 
 // The public testnet RPC sheds load with -32004 "preflight queue full; retry later". Every
 // client simulates through this one method, so the retry lives here: three tries, 0.4 s then 1.2 s.

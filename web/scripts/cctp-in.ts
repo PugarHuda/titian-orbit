@@ -82,7 +82,7 @@ console.log(`mint_and_forward on Stellar: ${EXPERT}/tx/${m.hash}`);
 if (quote) {
   let s = { pending: true } as { pending?: boolean; status?: string; fiat?: number; fiatCurrency?: string; payment?: string };
   for (let n = 0; s.pending && n < 20; n++) { s = await cashout({ action: "settle", memo: quote.memo }); if (s.pending) await sleep(3000); }
-  console.log(`QR: ${s.status}, ${s.fiat} ${s.fiatCurrency}, ${EXPERT}/tx/${s.payment}`);
+  console.log(s.status === "paid" ? `QR: paid, ${s.fiat} ${s.fiatCurrency}, ${EXPERT}/tx/${s.payment}` : `QR: ${JSON.stringify(s)}`);
   process.exit(s.status === "paid" ? 0 : 1);
 }
 const line = (await horizon.loadAccount(kp.publicKey())).balances.find((b) => "asset_code" in b && b.asset_code === "USDC");

@@ -21,3 +21,11 @@ Notes for the next team building on Soroban:
   attestation directly, and we say so.
 - **Testnet per-transaction limits** (200 reads, 200 writes, 400 footprint entries) are what bound the juror pool
   and the open-intent scan, not gas.
+
+## A 504 is not a "no" (2026-12-22)
+
+Our own live check found this one. Horizon answered 504 to a QR payment, the anchor took that as "nothing was paid" and
+refunded the buyer. That time the payment never landed. Had it landed, the anchor would have paid twice. Now the
+payment's hash and time bound are written down before it goes out, and a refund goes out only when the ledger shows the
+payment failed or can no longer land (`fate` in `web/src/lib/submit.ts`, with a test). The same run showed two orders reserved at
+once breaking each other, so the anchor's key now sends one transaction at a time (`turn` in `web/src/lib/ramp.ts`).

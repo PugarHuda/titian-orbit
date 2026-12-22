@@ -42,7 +42,11 @@ export async function POST(req: Request) {
       if (!/^tq-[0-9a-f]{12}$/.test(String(b.memo)) || (b.hash !== undefined && !/^[0-9a-f]{64}$/.test(String(b.hash)))) return fail("a tq- memo (and optionally the payment's transaction hash) is required");
       const hash = b.hash ? String(b.hash) : await depositWithMemo(String(b.memo));
       if (!hash) return json({ pending: true, message: "no payment with this memo on the ledger yet" }, 202);
-      return json(await settleCashout(String(b.memo), hash));
+      return json(await settleCashout(String(b.memo), hash).catch((e: Error) => {
+        // sent, but Horizon has not said whether it landed: a caller that polls by memo keeps polling
+        if (!b.hash && /is on its way/.test(e.message)) return { pending: true, message: e.message };
+        throw e;
+      }));
     }
     const s = verifySession(req);
     if (!s) return fail("sign in with SEP-10 first", 401);
