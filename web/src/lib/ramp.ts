@@ -19,11 +19,14 @@ export type Ramp = contract.Client & Record<string, (args?: any, opts?: any) => 
 //   still not in a ledger when that bound has passed (it can no longer land, so no double send).
 // - a transaction that landed but FAILED is simulated again and resent (see below).
 const SEND_TIMEOUT = 45;
+// Only the bid for a place in the ledger: the builder adds the resource fee of `sorobanData` by itself. Passing the signed
+// transaction's own fee counted the resource fee again on every rebuild, towards the protocol's cap of 429 XLM.
+const INCLUSION_FEE = "10000";
 const send = contract.AssembledTransaction.prototype.send;
 type SignFn = (xdr: string, opts: { networkPassphrase: string }) => Promise<{ signedTxXdr: string }>;
 async function resign(t: contract.AssembledTransaction<unknown>, sign: SignFn) {
   const acct = await new rpc.Server(t.options.rpcUrl).getAccount(t.signed!.source);
-  const b = new TransactionBuilder(acct, { fee: t.signed!.fee, networkPassphrase: PASSPHRASE, sorobanData: t.simulationData.transactionData });
+  const b = new TransactionBuilder(acct, { fee: INCLUSION_FEE, networkPassphrase: PASSPHRASE, sorobanData: t.simulationData.transactionData });
   opsOf(t.signed!).forEach((op) => b.addOperation(op));
   t.built = b.setTimeout(SEND_TIMEOUT).build();
   const { signedTxXdr } = await sign(t.built.toXDR(), { networkPassphrase: PASSPHRASE });

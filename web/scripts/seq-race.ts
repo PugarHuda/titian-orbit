@@ -22,6 +22,8 @@ await bump();
 const sent = await call.signAndSend({ force: true });
 assert.equal(sent.getTransactionResponse?.status, "SUCCESS");
 console.log("soroban: resequenced and landed", sent.sendTransactionResponse?.hash);
+// the resource fee is in the bid once, however often the transaction was rebuilt
+assert.equal(Number(call.signed!.fee), Number(call.simulationData.transactionData.resourceFee) + 10_000);
 
 // Soroban: the state a call reads moved between its simulation and its ledger (a new oracle price
 // round, another order), so its footprint is stale and it traps on-chain: simulated again, it lands

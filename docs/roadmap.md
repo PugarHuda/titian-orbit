@@ -52,3 +52,11 @@
 - **Mainnet checklist:** an external audit; an admin key in a multisig or behind a timelock; a juror pool that the
   team does not run; mainnet Reflector feeds for every corridor; and Redis made required (without it the anchor's rate
   limits fall back to per-server memory).
+
+## Storage rent, and why orders cost more on testnet since 2026-12-22
+
+That day testnet's contract state passed its 7 GB target, and the protocol's rent price rose about 40 times in three
+hours, for every contract. One order went from about 2 XLM in fees to over 100. The accounts that pay the fees now refill
+themselves from Friendbot ([`channels.ts`](../web/src/lib/channels.ts)), and visitors still pay nothing. What remains: the
+contract keeps each order's records for 120 days, so if the rent rises several times more, a single call could pass the
+protocol's cap of 429 XLM. The next version should ask for 7 days and extend later, which costs about 17 times less.
