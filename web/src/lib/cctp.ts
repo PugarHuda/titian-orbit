@@ -140,7 +140,7 @@ export const TOKEN_MESSENGER = "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA";
 /** Where a burn towards Stellar can start. Arc pays gas in USDC, so a wallet holding only USDC can burn. */
 export const SOURCES: Record<number, { name: string; chainId: number; rpc: string; usdc: string; tx: string }> = {
   6: { name: "Base Sepolia", chainId: 84532, rpc: "https://sepolia.base.org", usdc: "0x036CbD53842c5426634e7929541eC2318f3dCF7e", tx: "https://sepolia.basescan.org/tx/" },
-  26: { name: "Arc Testnet", chainId: 5042002, rpc: "https://rpc.testnet.arc.network", usdc: "0x3600000000000000000000000000000000000000", tx: "https://testnet.arcscan.app/tx/" },
+  26: { name: "Arc Testnet", chainId: 5042002, rpc: "https://rpc.testnet.arc.io", usdc: "0x3600000000000000000000000000000000000000", tx: "https://testnet.arcscan.app/tx/" },
 };
 
 /** The forwarder as a CCTP address: its 32-byte contract id, as 0x hex (mintRecipient and destinationCaller). */

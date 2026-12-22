@@ -62,11 +62,11 @@ jobs:
         run: node scripts/seq-race.ts
       - name: Top up the demo EUR float judge mode draws on, if it is low
         run: curl -fsS -X POST https://titian-orbit.vercel.app/api/liquidity && curl -fsS https://titian-orbit.vercel.app/api/liquidity
-      - name: Fystack policy as code (web/src/lib/fystack-policy.json) passes Fystack's validator and is active
-        run: curl -fsS "https://titian-orbit.vercel.app/api/treasury?check=policy"
       - name: Cash out to a PIX QR through the Fystack treasury and Gaian, then through SEP-6 paid in XLM
         run: node scripts/cashout-wallet.ts https://titian-orbit.vercel.app
       - name: Cash out to an Indonesian QRIS code (IDR) the same way
         run: COUNTRY=ID SEP7=1 node scripts/cashout-wallet.ts https://titian-orbit.vercel.app
       - name: Cash out to a Philippine QR Ph and a Thai PromptPay code
         run: COUNTRY=PH node scripts/cashout-wallet.ts https://titian-orbit.vercel.app && COUNTRY=TH node scripts/cashout-wallet.ts https://titian-orbit.vercel.app
+      - name: Fystack policy as code (web/src/lib/fystack-policy.json) passes Fystack's validator is active, and names the current hot account
+        run: curl -fsS "https://titian-orbit.vercel.app/api/treasury?check=policy"

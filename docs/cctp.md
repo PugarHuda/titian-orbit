@@ -96,7 +96,7 @@ contract, so a burn towards Stellar (domain 27) mints into Circle's CctpForwarde
 - Iris `complete`, fee executed 0. `mint_and_forward` by the anchor: [`1c00ea63…`](https://stellar.expert/explorer/testnet/tx/1c00ea635539d78adc2c2a0aafa7dd498c6c9f2cf13b40196fb66232da27fe50).
   `GCYP3YIF…CLJY` holds **4.7593150 USDC** on Stellar.
 
-The Arc RPC defaults to `https://rpc.testnet.arc.network`; set `ARC_RPC` to use another. On `/sell`, **Bring USDC
+The Arc RPC defaults to `https://rpc.testnet.arc.io`; set `ARC_RPC` to use another. On `/sell`, **Bring USDC
 from Arc or Base** does steps 1–3 from an EVM wallet in the browser (MetaMask or similar), or completes a burn
 made elsewhere from its hash. Clicked through on the live site with a browser wallet (an EIP-1193 provider whose key
 signs in the test script), into the passkey smart wallet `CBDXDXJK…CTNJ`, which holds no XLM: Arc burn
