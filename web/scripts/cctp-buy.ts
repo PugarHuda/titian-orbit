@@ -62,6 +62,7 @@ const sent = await server.sendTransaction(dtx);
 let got = await server.getTransaction(sent.hash);
 while (got.status === "NOT_FOUND") { await new Promise((r) => setTimeout(r, 1500)); got = await server.getTransaction(sent.hash); }
 console.log(`set_destination (${got.status}): ${EXPERT}/tx/${sent.hash}`);
+if (got.status !== "SUCCESS") throw new Error("the destination was not saved, so the order would settle on Stellar");
 
 // settle with the proof: the escrow pays the hook, the hook burns through CCTP
 const pr = await post("/api/prove-demo", { intentId: res.intentId });

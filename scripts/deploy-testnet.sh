@@ -9,7 +9,7 @@ N="--network testnet"
 REFLECTOR_CEX=CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63
 REDSTONE=CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3
 HOOK=CBBLIPVPHJPOKOHRLJ56QHD57IO2J56KR5MUDGLYA6EXQXFND336AT4Q
-CID=$(cd web && node scripts/deploy.ts "$WASM" ${CID:-} | tee /dev/stderr | tail -1)
+CID=$(cd web && node scripts/deploy.ts "${CID:-$WASM}" | tee /dev/stderr | tail -1)
 call() { stellar contract invoke --id "$1" $N --source titian-admin -- "${@:2}" >/dev/null; }
 # a day-old source still counts (RedStone writes about every 12 h); one USDC feed is enough to trade
 call "$CID" set_guard --key USDC --guard "{\"sources\":[{\"RedStone\":[\"$REDSTONE\",\"USDC\"]},{\"Reflector\":[\"$REFLECTOR_CEX\",\"USDC\"]}],\"quorum\":1,\"max_age\":86400,\"max_div_bps\":100}"

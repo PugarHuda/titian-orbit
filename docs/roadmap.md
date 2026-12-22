@@ -66,4 +66,6 @@ hours later one call needed 449 XLM, more than a transaction's fee field can hol
   restores it, so a spent payment id cannot be used twice.
 
 What remains: the code and the instance are prepaid for 30 days, to 2027-01-21 ([`deploy.ts`](../web/scripts/deploy.ts)).
-After that, the first call restores them and pays for it. A mainnet deployment would extend them on a schedule.
+After that, the first call restores them and pays for it. The CCTP hook shows why that
+matters: its own code extends its storage when under 6 days are left, and on 2026-12-22 that put 7,719 XLM on one buyer's
+call, which failed. It is prepaid too, and `deploy.ts <CONTRACT_ID>` does it for any contract. A mainnet deployment would extend them on a schedule.

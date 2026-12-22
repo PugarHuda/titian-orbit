@@ -1,7 +1,9 @@
 // Uploads a ramp WASM, creates the contract and prepays 30 days of storage for both. The stellar CLI cannot do this while
 // testnet's rent is high: one upload costs thousands of XLM and its fee field stops at 429 (see FEE_CAP in ramp.ts), so
 // each step goes out in a fee bump, paid from Friendbot. Prints the contract id last. Each step is skipped if it is done.
-// usage: node scripts/deploy.ts <file.wasm> [CONTRACT_ID, to only extend]
+// usage: node scripts/deploy.ts <file.wasm>      deploys the ramp
+//        node scripts/deploy.ts <CONTRACT_ID>    only prepays, for any contract: one whose own code extends its storage
+//        (the CCTP hook) charges that to whoever calls it next, which was 7,719 XLM on 2026-12-22
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
@@ -10,7 +12,6 @@ import { keepFunded } from "../src/lib/channels.ts";
 import { PASSPHRASE, REFLECTOR_FX, RPC_URL, USDC_SAC } from "../src/lib/config.ts";
 
 for (const l of fs.readFileSync(new URL("../../.secrets.env", import.meta.url), "utf8").trim().split("\n")) { const [k, v] = l.split(/=(.*)/s); process.env[k] ??= v; }
-const wasm = fs.readFileSync(process.argv[2]), hash = createHash("sha256").update(wasm).digest();
 const admin = Keypair.fromSecret(process.env.ADMIN_SECRET!), me = admin.publicKey(), s = new rpc.Server(RPC_URL);
 const DAYS_30 = 30 * 17_280;
 
@@ -41,10 +42,11 @@ async function send(what: string, op: xdr.Operation, data?: xdr.SorobanTransacti
   return r as rpc.Api.GetSuccessfulTransactionResponse;
 }
 
-const code = xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash }));
-if (!(await s.getLedgerEntries(code)).entries.length) await send("upload", Operation.uploadContractWasm({ wasm }));
-let id = process.argv[3];
-if (!id) {
+const codeKey = (hash: Buffer) => xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash }));
+let id = process.argv[2];
+if (!/^C[A-Z2-7]{55}$/.test(id)) {
+  const wasm = fs.readFileSync(id), hash = createHash("sha256").update(wasm).digest();
+  if (!(await s.getLedgerEntries(codeKey(hash))).entries.length) await send("upload", Operation.uploadContractWasm({ wasm }));
   const arg = (a: string) => new Address(a).toScVal();
   const r = await send("create", Operation.createCustomContract({
     address: new Address(me), wasmHash: hash,
@@ -54,9 +56,11 @@ if (!id) {
   id = String(scValToNative(r.returnValue!));
   console.log(`created ${id}`);
 }
-const now = (await s.getLatestLedger()).sequence;
-for (const [what, key] of [["instance", new Contract(id).getFootprint()], ["code", code]] as const) {
+const now = (await s.getLatestLedger()).sequence, instance = new Contract(id).getFootprint();
+const code = codeKey(createHash("sha256").update(await s.getContractWasmByContractId(id)).digest());
+for (const [what, key] of [["instance", instance], ["code", code]] as const) {
   const until = (await s.getLedgerEntries(key)).entries[0].liveUntilLedgerSeq ?? 0;
+  console.log(`${what}: ${Math.floor((until - now) / 17_280)} days left`);
   if (until - now < DAYS_30 - 17_280) await send(`extend ${what} to 30 days`, Operation.extendFootprintTtl({ extendTo: DAYS_30 }), new SorobanDataBuilder().setReadOnly([key]).build());
 }
 console.log(id);
