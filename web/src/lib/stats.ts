@@ -36,10 +36,13 @@ export async function stats() {
   // the insurance pool (20% of every fee) stays in the contract too
   const insurance = n((await c.insurance()).result);
   // appeal bonds are held until the appeal round ends
-  const disputed = await openIntents((i) => i.disputed);
+  const open = await openIntents(() => true);
+  const disputed = open.filter((i) => i.disputed);
+  // a buyer's deposit is held while the order is open
+  const deposits = await Promise.all(open.map((i) => c.deposit({ intent_id: BigInt(i.intentId) }).then((r) => n(r.result?.amount ?? 0))));
   const rulings = await Promise.all(disputed.map((i) => c.ruling({ intent_id: BigInt(i.intentId) }).then((r) => n(r.result?.appeal_bond ?? 0))));
-  const escrow = { available: sum((o) => o.available), locked: sum((o) => o.locked), bonds: sum((o) => o.bond), stakes: stakes.reduce((a, b) => a + b, 0), insurance, appeals: rulings.reduce((a, b) => a + b, 0) };
-  const owed = escrow.available + escrow.locked + escrow.bonds + escrow.stakes + escrow.insurance + escrow.appeals;
+  const escrow = { available: sum((o) => o.available), locked: sum((o) => o.locked), bonds: sum((o) => o.bond), stakes: stakes.reduce((a, b) => a + b, 0), insurance, appeals: rulings.reduce((a, b) => a + b, 0), deposits: deposits.reduce((a, b) => a + b, 0) };
+  const owed = escrow.available + escrow.locked + escrow.bonds + escrow.stakes + escrow.insurance + escrow.appeals + escrow.deposits;
 
   const t = (await c.totals()).result;
   // the public attestor the PayPal rail is pinned to: up means a buyer can make a proof right now

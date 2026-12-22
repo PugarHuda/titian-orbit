@@ -88,6 +88,7 @@ export default async function Stats() {
             <tr><td suppressHydrationWarning data-i18n="">Juror stakes</td><td>{f(r.stakes, 7)}</td></tr>
             <tr><td suppressHydrationWarning data-i18n="">Insurance pool (20% of fees)</td><td>{f(r.insurance, 7)}</td></tr>
             <tr><td suppressHydrationWarning data-i18n="">Appeal bonds held</td><td>{f(r.appeals, 7)}</td></tr>
+            <tr><td suppressHydrationWarning data-i18n="">Buyer deposits held</td><td>{f(r.deposits, 7)}</td></tr>
             <tr className="total"><td suppressHydrationWarning data-i18n="">Owed</td><td>{f(r.owed, 7)}</td></tr>
             <tr className="total"><td suppressHydrationWarning data-i18n="">Held by the contract</td><td>{f(r.held, 7)}</td></tr>
           </tbody>

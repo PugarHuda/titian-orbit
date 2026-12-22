@@ -70,6 +70,12 @@ jobs:
         run: node scripts/sep6-wallet.ts https://titian-orbit.vercel.app
       - name: A transaction whose sequence number another request used is rebuilt and lands (shared anchor key)
         run: node scripts/seq-race.ts
+      - name: Every page renders its heading (a server error leaves a 200 with an empty body)
+        run: |
+          for p in / /buy /sell /cashout /withdraw /disputes /verify /receipts /stats /wallets /judge; do
+            curl -fsS "https://titian-orbit.vercel.app$p" | grep -q '<h1' || { echo "$p is empty"; exit 1; }
+          done
+          curl -fsS https://titian-orbit.vercel.app/api/receipts > /dev/null
       - name: Top up the demo EUR float judge mode draws on, if it is low
         run: curl -fsS -X POST https://titian-orbit.vercel.app/api/liquidity && curl -fsS https://titian-orbit.vercel.app/api/liquidity
       - name: Cash out to a PIX QR through the Fystack treasury and Gaian, then through SEP-6 paid in XLM
