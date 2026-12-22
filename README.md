@@ -53,7 +53,8 @@ below was built after it, during **Stellar Hacks: Full Orbit**:
   the escrow: 4.60 EUR in, 25 BRL out, released in [`6feda47d…`](https://stellar.expert/explorer/testnet/tx/6feda47dd246fc045b544cbde115fe47c8db636fcf6cd5753d0c4e1d10457488) and paid in [`b52a0b5d…`](https://stellar.expert/explorer/testnet/tx/b52a0b5d135fe6663fa502d57d039c7daee912bb1a3aab8fb6e713f004a07fec).
 - **Contract v1.6.** Chargebacks proven on-chain that block the buyer until they repay, underpaid orders released in
   part, limits per payment rail, one claim from several attestors, Trustless Work escrows in tranches ([docs/v16.md](docs/v16.md)).
-- **PayPal proof in the browser.** An [extension](extension) finds the payment and proves it, with no terminal.
+- **PayPal proof in the browser.** An [extension](extension) finds the payment and proves it, with no terminal: order #130 settled
+  37 seconds after one click, in [`d96d8d0b…`](https://stellar.expert/explorer/testnet/tx/d96d8d0bf6bda08f1a1ceb0f507ad667d9af47e5fa9dc42921b406e6f2cb214f).
 - **Contract v1.5.** A second oracle (RedStone and Reflector) that pauses orders on a depeg, payout to an exchange
   deposit (`M…`/`W…`), cargo-fuzz in CI, an attested build named in the Stellar Registry.
 - **Buy USDC on any website:** one script tag, [`embed.js`](web/public/embed.js).
@@ -119,7 +120,7 @@ open risks: [docs/real-vs-simulated.md](docs/real-vs-simulated.md).
   Registry name `unverified/titian-ramp`, WASM built and signed by CI from tag
   [`v1.6.0`](https://github.com/PugarHuda/titian-orbit/releases/tag/v1.6.0):
   `gh attestation verify titian-ramp_v1.6.0.wasm -R PugarHuda/titian-orbit`
-- Demo video (2:14): https://youtu.be/slmZGCnSxmA
+- Demo video (2:40): https://youtu.be/1PdkjpwYUYM
 
 ## Run it
 

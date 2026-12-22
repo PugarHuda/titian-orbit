@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Titian: prove a PayPal payment",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Proves one PayPal sandbox payment to a Titian order with Reclaim zkTLS. Your PayPal session never leaves this browser.",
   "minimum_chrome_version": "116",
   "permissions": ["cookies"],
-  "host_permissions": ["https://www.sandbox.paypal.com/*", "https://titian-orbit.vercel.app/*"],
+  "host_permissions": ["https://www.sandbox.paypal.com/*", "https://sandbox.paypal.com/*", "https://paypal.com/*", "https://titian-orbit.vercel.app/*"],
   "background": { "service_worker": "background.js" },
   "content_scripts": [{ "matches": ["https://titian-orbit.vercel.app/*"], "js": ["site.js"], "run_at": "document_start" }],
   "action": { "default_title": "Prove a PayPal payment" },

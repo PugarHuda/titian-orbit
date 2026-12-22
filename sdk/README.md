@@ -1,6 +1,7 @@
 # titian-sdk
 
-Let your users buy USDC on Stellar with a bank transfer. Testnet. Not on npm yet: copy `index.js` (no dependencies).
+Let your users buy USDC on Stellar with a bank transfer. Testnet. No dependencies, and not on npm yet: copy
+`index.js`, or in a browser import it from `https://cdn.jsdelivr.net/gh/PugarHuda/titian-orbit@main/sdk/index.js`.
 For a button with the whole flow behind it, use [`embed.js`](../web/public/embed.js) instead.
 
 ```js

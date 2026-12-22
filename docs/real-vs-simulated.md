@@ -23,8 +23,8 @@
     secret and runs from a fresh clone (Node 23.6+, Chrome with remote debugging on, on Windows, macOS or Linux):
     `cd web && npm ci && npm i --no-save @reclaimprotocol/agent@0.2.17 && node scripts/paypal.ts prove <order> <id>`.
     The buy page shows the same command for the open order.
-  - The [browser extension](../extension) does the same in one click. It has made a proof in a test browser against a public
-    page; it has not been run with a logged-in PayPal account yet. Reclaim's hosted flow cannot be used: it sets its own
+  - The [browser extension](../extension) does the same in one click: order #130 settled 37 s after it, with a logged-in
+    sandbox account, in [`d96d8d0b…`](https://stellar.expert/explorer/testnet/tx/d96d8d0bf6bda08f1a1ceb0f507ad667d9af47e5fa9dc42921b406e6f2cb214f). Reclaim's hosted flow cannot be used: it sets its own
     context for builder providers.
   - Real PayPal works the same way with `www.paypal.com` in the recipe. Chargebacks are the seller's risk there, as
     on every P2P market.

@@ -15,8 +15,10 @@
   because a first-time visitor holds no USDC to put up.
 - **Trustless Work tranches for a seller's own wallet.** On `/buy` the demo seller opens an escrow in two tranches; on
   `/sell` a seller's wallet still opens single-release escrows only.
-- **A reversal recipe for PayPal.** `prove_reversal` works on the demo rail. PayPal's own page for a reversed payment has
-  not been captured, so no recipe is registered, and a PayPal seller files the 30-day report instead.
+- **A reversal recipe for PayPal.** `prove_reversal` works on the demo rail. On PayPal it cannot work yet: we looked at
+  the same sandbox payment from both sides (2026-12-22), and each side has its own transaction id. The contract keeps the
+  buyer's, and the page the seller can prove never shows it. A next contract version would have to match the two some
+  other way, such as a note the buyer puts on the payment. Until then a PayPal seller files the 30-day report.
 - **A daily spending limit on passkey wallets.** OpenZeppelin's policy adds a stricter rule beside the wallet's default
   one, which the passkey can still use: it would look like a limit and not be one.
 - **Muxed addresses for the anchor's own cash-out deposits.** Payouts *from* the escrow already go to `M…` and `W…`

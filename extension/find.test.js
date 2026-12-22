@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import test from "node:test";
 import { findPayment } from "./find.js";
 
@@ -23,4 +24,9 @@ test("does not guess between two, and says when PayPal is logged out", async () 
   await assert.rejects(findPayment(two, order), /More than one/);
   assert.equal((await findPayment(two, order, GOOD)).paymentId, GOOD);
   await assert.rejects(findPayment(paypal([], "https://www.sandbox.paypal.com/signin?x"), order), /Log in/);
+});
+
+test("the manifest reaches the parent domains PayPal keeps its login cookies on", () => {
+  const { host_permissions } = JSON.parse(fs.readFileSync(new URL("manifest.json", import.meta.url), "utf8"));
+  for (const host of ["www.sandbox.paypal.com", "sandbox.paypal.com", "paypal.com"]) assert.ok(host_permissions.includes(`https://${host}/*`), host);
 });

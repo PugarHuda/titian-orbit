@@ -67,12 +67,12 @@ anchor, printing a link for each step. It also runs in [`live.yml`](.github/work
 | 37 | Anyone can try to take 25 testnet USDC with a false payment claim; the rail's attestor key is Reclaim's, and the payee is at a reserved TLD, so no honest payment wins it | offer #17, listed in [`354d71bd…`](https://stellar.expert/explorer/testnet/tx/354d71bd30a16b21e3289187969abdef70a9d60ccf5fc7fee400de15635f0644); [`/bounty`](https://titian-orbit.vercel.app/bounty); `buy-page` job in [`live.yml`](.github/workflows/live.yml) | v1.6 |
 | 38 | A link asks someone else to pay a local QR code from their bank | [`/request`](https://titian-orbit.vercel.app/request); `web/test/ask-qr.test.ts`; `buy-page` job in [`live.yml`](.github/workflows/live.yml) | v1.6 |
 | 40 | A large order can be paid in two tranches from the browser, each released on its own proof | [`tw-tranches.ts`](web/scripts/tw-tranches.ts) against the live site: releases [`b131eb82…`](https://stellar.expert/explorer/testnet/tx/b131eb82f931ba8037bf653ec18b778577172bb18c3f206624248abf1799bc95) and [`5da1fe2d…`](https://stellar.expert/explorer/testnet/tx/5da1fe2d8cb1901206d08220a01d9715498832f7ee9ce9df6ffee598b3b11fee) | v1.6 |
+| 41 | The PayPal extension proves a payment in one click, from a logged-in sandbox account to USDC released | order #130, PayPal payment 2AU458321P798480B, [`d96d8d0b…`](https://stellar.expert/explorer/testnet/tx/d96d8d0bf6bda08f1a1ceb0f507ad667d9af47e5fa9dc42921b406e6f2cb214f), 37 s from click to settlement | v1.6 |
 
 ## Not claimed
 
 - The proofs are zkTLS attestations checked with secp256k1 recovery, not a ZK circuit verified on Soroban.
 - The "Titian Demo Bank" rail is simulated: its attestor is a test key the contract trusts for that rail only.
-- The PayPal extension has made a proof in a browser against a public page; its whole path with a logged-in PayPal
-  sandbox account has not been run yet. Order #38 was proven with the script.
+- The PayPal extension has been run end to end by us, once, in a test Chromium. Nobody outside the team has installed it.
 - No live rail uses more than one attestor, and nobody outside the team runs one for Titian.
 - Fystack and Gaian move sandbox money. Nothing here runs on mainnet.
