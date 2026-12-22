@@ -15,6 +15,7 @@ import { Account, Asset, BASE_FEE, Claimant, Horizon, Memo, MuxedAccount, Operat
 import { createHash, randomBytes } from "node:crypto";
 import { anchorKeypair } from "./anchor.ts";
 import { CONTRACT_ID, HORIZON_URL, PASSPHRASE, USDC_ISSUER } from "./config.ts";
+import { FORWARDER } from "./cctp.ts";
 import { fy, fystackReady, withdraw, withdrawal } from "./fystack.ts";
 import { type Market, MARKETS, call, gaianReady, marketOf, marketsOf, orderQr, parseQr, settleQr, userFor, waitApproved } from "./gaian.ts";
 import { kv, limited } from "./http.ts";
@@ -34,12 +35,15 @@ export async function treasuryAddress(): Promise<string> {
 type Pending = { account: string; qr: string; amount: number; country: string; usdc: string; memo: string; to: string;
   /** Bank -> QR: the escrow order whose USDC pays this QR. It lands in the hot account under the order's
    *  muxed id, never in the treasury, so nothing is refilled for it. */
-  order?: number };
+  order?: number;
+  /** Another chain -> QR: the muxed id Circle's forwarder mints this quote's USDC to, on the hot account too. */
+  inbound?: string };
 const key = (memo: string) => `titian:cashout:${memo}`;
+const byMuxedId = (p: Pending) => p.order !== undefined || !!p.inbound;
 
 /** Prices `qr` and reserves a memo. `usdc` carries 1% over Gaian's quote for the minutes until
  *  the payout (the quote lives 120 s); any change stays in the treasury as the anchor's fee. */
-export async function quoteCashout(account: string, qr: string, amount: number, country: string) {
+export async function quoteCashout(account: string, qr: string, amount: number, country: string, fromChain = false) {
   const anchor = anchorKeypair().publicKey();
   // an account Fystack's KYT screening rejected (webhook kyt.*) cannot cash out
   if ((await kv([["GET", `titian:kyt:flag:${account}`]]))?.[0]) throw new Error("this account was flagged by the treasury's transaction screening");
@@ -49,13 +53,18 @@ export async function quoteCashout(account: string, qr: string, amount: number, 
     parseQr(qr, country, userId).catch((e: Error) => ({ error: e.message })),
     gaianQuote(qr, amount, country, userId, anchor),
   ]);
-  const usdc = (Math.ceil(Number(q.cryptoAmount) * 1.01 * 1e7) / 1e7).toFixed(7);
+  // USDC has 6 decimals on the chains it is burned on
+  const unit = fromChain ? 1e6 : 1e7;
+  const usdc = (Math.ceil(Number(q.cryptoAmount) * 1.01 * unit) / unit).toFixed(fromChain ? 6 : 7);
   // The hot account pays Gaian before the treasury refills it: never take USDC it cannot pay out.
   const float = await topUpFloat(await hotFloat(), Number(q.cryptoAmount)).catch(() => 0);
   if (float < Number(q.cryptoAmount) + 1) throw new Error(`the anchor's payout float is ${float.toFixed(2)} USDC, too low for this QR right now; the treasury refills it after each payout, try again in a minute`);
   const memo = `tq-${randomBytes(6).toString("hex")}`;
-  const p: Pending = { account, qr, amount, country, usdc, memo, to: await treasuryAddress() };
-  await kv([["SET", key(memo), JSON.stringify(p), "EX", "3600"]]);
+  // a burn has no memo: its hook data names the anchor's account with an id of this quote's own
+  const inbound = fromChain ? randomBytes(8).readBigUInt64BE().toString() : undefined;
+  const p: Pending = { account, qr, amount, country, usdc, memo, to: inbound ? hotMuxed(inbound) : await treasuryAddress(), inbound };
+  // a burn can take a while to be attested, and must still find its quote (or its refund) then
+  await kv([["SET", key(memo), JSON.stringify(p), "EX", String(inbound ? 30 * 86400 : 3600)]]);
   return { ...p, qr: undefined, beneficiary, fiat: q.fiatAmount, fiatCurrency: q.fiatCurrency, rate: q.exchangeRate, feeUsd: q.protocolFeeUsd };
 }
 
@@ -149,7 +158,8 @@ export async function settleCashout(memo: string, hash: string) {
 
 const orderKey = (order: number) => `titian:qrorder:${CONTRACT_ID}:${order}`;
 /** Where the escrow pays an order that settles a QR: the hot account, muxed with the order's number. */
-export const orderAddress = (order: number) => new MuxedAccount(new Account(anchorKeypair().publicKey(), "0"), String(order)).accountId();
+export const orderAddress = (order: number) => hotMuxed(String(order));
+const hotMuxed = (id: string) => new MuxedAccount(new Account(anchorKeypair().publicKey(), "0"), id).accountId();
 
 /** Ties a quote to the order that will pay it. One order pays one QR, or the same USDC would count twice. */
 export async function bindOrder(memo: string, order: number, buyer: string, net: number) {
@@ -160,6 +170,7 @@ export async function bindOrder(memo: string, order: number, buyer: string, net:
   if (!buyer.startsWith("G")) throw new Error("paying a QR needs a G… wallet for now, so a refund can always reach you");
   if (p.account !== buyer) throw new Error("that quote belongs to another account");
   if (net < Number(p.usdc)) throw new Error(`this order releases ${net} USDC, less than the ${p.usdc} the QR needs`);
+  if (p.inbound) throw new Error("that quote is paid from another chain");
   if (p.order !== undefined && p.order !== order) throw new Error("that quote already belongs to another order");
   const r = await kv([["SET", orderKey(order), memo, "NX", "EX", String(30 * 86400)], ["GET", orderKey(order)]]);
   if (r?.[1] !== memo) throw new Error("this order already pays another QR");
@@ -167,18 +178,20 @@ export async function bindOrder(memo: string, order: number, buyer: string, net:
 }
 
 type Change = { asset_code?: string; asset_issuer?: string; type: string; from?: string; to?: string; amount: string; destination_muxed_id?: string };
-/** USDC the escrow paid `hot` for `order` in one operation: the ledger's own record, by muxed id. */
-export const paidForOrder = (changes: Change[], order: number, hot: string) =>
-  changes.filter((c) => c.type === "transfer" && c.asset_code === "USDC" && c.asset_issuer === USDC_ISSUER && c.from === CONTRACT_ID && c.to === hot && c.destination_muxed_id === String(order))
+/** USDC the contract `from` paid `hot` under the muxed `id` in one operation: the ledger's own record. */
+export const paidUnder = (changes: Change[], id: string, hot: string, from: string) =>
+  changes.filter((c) => c.type === "transfer" && c.asset_code === "USDC" && c.asset_issuer === USDC_ISSUER && c.from === from && c.to === hot && c.destination_muxed_id === id)
     .reduce((n, c) => n + Math.round(Number(c.amount) * 1e7), 0) / 1e7;
 
-/** The transaction in which the escrow paid the hot account for `order`, if it has. */
-async function escrowPayment(order: number): Promise<{ hash: string; amount: number } | null> {
+/** The transaction that paid the hot account for this quote's muxed id, if there is one: the escrow's release
+ *  of its order, or Circle's forwarder minting its burn. Null for a quote paid with a memo. */
+async function muxedPayment(p: Pending): Promise<{ hash: string; amount: number } | null> {
+  const id = p.inbound ?? String(p.order), from = p.inbound ? FORWARDER : CONTRACT_ID;
   const hot = anchorKeypair().publicKey();
   const r = await fetch(`${HORIZON_URL}/accounts/${hot}/payments?order=desc&limit=200`, { cache: "no-store" });
   const j = (await r.json()) as { _embedded?: { records: { transaction_hash: string; transaction_successful?: boolean; asset_balance_changes?: Change[] }[] } };
   for (const x of j._embedded?.records ?? []) {
-    const amount = x.transaction_successful === false ? 0 : paidForOrder(x.asset_balance_changes ?? [], order, hot);
+    const amount = x.transaction_successful === false ? 0 : paidUnder(x.asset_balance_changes ?? [], id, hot, from);
     if (amount > 0) return { hash: x.transaction_hash, amount };
   }
   return null;
@@ -231,7 +244,7 @@ async function refund(p: Pending, memo: string, amount: string, why: string) {
     .setTimeout(60).build();
   tx.sign(kp);
   const sent = await submitFresh(kp, tx);
-  if (p.order !== undefined) return { refunded: amount, refund: sent.hash, as: canTake ? "payment" : "claimable balance", reason: why };
+  if (byMuxedId(p)) return { refunded: amount, refund: sent.hash, as: canTake ? "payment" : "claimable balance", reason: why };
   const refill = await refillHot(amount, `${memo}:refund`, `Titian refill after refunding cash-out ${memo}: ${why}`.slice(0, 200));
   return { refunded: amount, refund: sent.hash, as: canTake ? "payment" : "claimable balance", reason: why, refill };
 }
@@ -253,11 +266,11 @@ export function checkGaianTx(tx: Transaction, anchor: string, max: number) {
 
 async function payOut(p: Pending, memo: string, hash: string) {
   // the ledger is read again here: a hash from the caller proves nothing by itself
-  const escrow = p.order === undefined ? null : await escrowPayment(p.order);
-  if (p.order !== undefined && !escrow) throw new Error(`order #${p.order} has not released its USDC to this QR`);
-  const received = escrow ? { amount: escrow.amount.toFixed(7), via: `escrow order #${p.order}` } : await paidIn(p, hash);
-  const deposit = escrow ? { status: "released by the escrow to the anchor's payout account" } as { id?: string; status: string } : await credited(hash);
-  if (escrow) hash = escrow.hash;
+  const muxed = byMuxedId(p) ? await muxedPayment(p) : null;
+  if (byMuxedId(p) && !muxed) throw new Error("the USDC for this QR has not arrived");
+  const received = muxed ? { amount: muxed.amount.toFixed(7), via: p.inbound ? "Circle CCTP" : `escrow order #${p.order}` } : await paidIn(p, hash);
+  const deposit = muxed ? { status: p.inbound ? "minted by Circle's forwarder to the anchor's payout account" : "released by the escrow to the anchor's payout account" } as { id?: string; status: string } : await credited(hash);
+  if (muxed) hash = muxed.hash;
   const base = { memo, account: p.account, received: received.amount, via: received.via, deposit: { id: deposit.id, status: deposit.status }, deposited: hash };
   const finish = async (out: object) => {
     await kv([["SET", `${key(memo)}:done`, JSON.stringify(out), "EX", String(30 * 86400)], ["LPUSH", `titian:cashouts:${p.account}`, memo], ["LTRIM", `titian:cashouts:${p.account}`, "0", "49"]]);
@@ -289,7 +302,7 @@ async function payOut(p: Pending, memo: string, hash: string) {
     // Gaian sends a failed order's USDC back to the anchor; the anchor refunds the user now
     return finish({ ...base, status: "refunded", payment: sent.hash, orderId: o.orderId, gaian, ...(await refund(p, memo, received.amount, `Gaian reported the payout ${gaian.statusLabel}`)) });
   }
-  const refill = escrow ? undefined : await refillHot(o.usdc, memo, `Titian refill for cash-out ${memo} (Gaian order ${o.orderId})`);
+  const refill = muxed ? undefined : await refillHot(o.usdc, memo, `Titian refill for cash-out ${memo} (Gaian order ${o.orderId})`);
   return finish({ ...base, status: gaian.statusLabel === "completed" ? "paid" : "processing", payment: sent.hash, orderId: o.orderId, usdc: o.usdc, fiat: o.fiat, fiatCurrency: o.fiatCurrency, gaian, refill });
 }
 
@@ -417,7 +430,7 @@ export async function depositWithMemo(memo: string): Promise<string | null> {
   const raw = (await kv([["GET", key(memo)]]))?.[0];
   if (typeof raw !== "string") return null;
   const p = JSON.parse(raw) as Pending;
-  if (p.order !== undefined) return (await escrowPayment(p.order))?.hash ?? null;
+  if (byMuxedId(p)) return (await muxedPayment(p))?.hash ?? null;
   const to = await treasuryAddress();
   const r = await fetch(`${HORIZON_URL}/accounts/${to}/payments?order=desc&limit=100&join=transactions`, { cache: "no-store" });
   type Rec = { transaction_hash: string; from?: string; to?: string; asset_code?: string; asset_issuer?: string; amount?: string; transaction?: { memo?: string; successful?: boolean } };

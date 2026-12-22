@@ -6,7 +6,9 @@
 //    and a new Stellar wallet as the forward recipient in the hook data.
 // 3. Once Iris attests the burn, Titian's anchor submits the forwarder's `mint_and_forward`
 //    (POST /api/cctp {step: "mint"}); it needs no one's signature.
-// usage: node scripts/cctp-in.ts [https://titian-orbit.vercel.app] [--fast]   (ARC_RPC=… to use another Arc RPC)
+// --qr: the burn pays a PIX QR code instead. The hook data names the anchor's account with an id of that quote's
+// own (an M… address), the forwarder mints there, and the anchor pays the QR through Gaian.
+// usage: node scripts/cctp-in.ts [https://titian-orbit.vercel.app] [--fast | --qr]   (ARC_RPC=… to use another Arc RPC)
 // --fast burns as a CCTP fast transfer (soft finality, the fee /api/cctp?fast= quotes from Iris).
 import { execFileSync } from "node:child_process";
 import { Asset, BASE_FEE, Horizon, Keypair, Networks, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
@@ -14,7 +16,7 @@ import { Contract, JsonRpcProvider, Wallet } from "ethers";
 import { SOURCES, TOKEN_MESSENGER, forwardHookData, forwarderBytes32 } from "../src/lib/cctp.ts";
 
 const args = process.argv.slice(2);
-const FAST = args.includes("--fast");
+const FAST = args.includes("--fast"), QR = args.includes("--qr");
 const base = (args.find((a) => !a.startsWith("--")) ?? "https://titian-orbit.vercel.app").replace(/\/$/, "");
 const EXPERT = "https://stellar.expert/explorer/testnet";
 const USDC = new Asset("USDC", "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5");
@@ -40,12 +42,29 @@ tl.sign(kp);
 await horizon.submitTransaction(tl);
 console.log(`Stellar recipient ${kp.publicKey()}`);
 
+let quote: { to: string; usdc: string; memo: string } | null = null, jwt = "";
+const cashout = async (body: object) => {
+  const j = await (await fetch(`${base}/api/cashout`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${jwt}` }, body: JSON.stringify(body) })).json();
+  if (j.error) throw new Error(j.error);
+  return j;
+};
+if (QR) {
+  const auth = (await (await fetch(`${base}/.well-known/stellar.toml`)).text()).match(/WEB_AUTH_ENDPOINT\s*=\s*"([^"]+)"/)![1];
+  const c = TransactionBuilder.fromXDR((await (await fetch(`${auth}?account=${kp.publicKey()}`)).json()).transaction, Networks.TESTNET);
+  c.sign(kp);
+  jwt = (await (await fetch(auth, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ transaction: c.toXDR() }) })).json()).token;
+  // 20 BRL: within the 5 USDC step 1 bought
+  quote = await cashout({ action: "quote", country: "BR", amount: 20, via: "cctp" });
+  console.log(`QR quote: ${quote!.usdc} USDC to ${quote!.to}`);
+}
+
 // burn on Arc towards Stellar, keeping 0.2 USDC for gas; standard finality (2000) has no CCTP fee
-const amount = bal - 200_000n;
+const amount = quote ? BigInt(Math.round(Number(quote.usdc) * 1e6)) : bal - 200_000n;
+if (amount > bal - 100_000n) throw new Error(`the QR needs ${Number(amount) / 1e6} USDC, more than the Arc wallet holds`);
 const { finality, maxFee } = FAST ? await (await fetch(`${base}/api/cctp?fast=26&amount=${amount}`)).json() : { finality: 2000, maxFee: "0" };
 await (await usdc.approve(TOKEN_MESSENGER, amount)).wait();
 const tm = new Contract(TOKEN_MESSENGER, ["function depositForBurnWithHook(uint256,uint32,bytes32,address,bytes32,uint256,uint32,bytes)"], evm);
-const burn = await (await tm.depositForBurnWithHook(amount, 27, forwarderBytes32(), arc.usdc, forwarderBytes32(), BigInt(maxFee), finality, forwardHookData(kp.publicKey()))).wait();
+const burn = await (await tm.depositForBurnWithHook(amount, 27, forwarderBytes32(), arc.usdc, forwarderBytes32(), BigInt(maxFee), finality, forwardHookData(quote?.to ?? kp.publicKey()))).wait();
 const t0 = Date.now();
 console.log(`burned ${Number(amount) / 1e6} USDC on Arc towards Stellar (finality ${finality}, max fee ${maxFee}): ${arc.tx}${burn!.hash}`);
 
@@ -60,6 +79,12 @@ for (let t = 0; ; t++) {
 const m = await (await fetch(`${base}/api/cctp`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ step: "mint", from: 26, burn: burn!.hash }) })).json();
 if (!m.hash) throw new Error(m.error);
 console.log(`mint_and_forward on Stellar: ${EXPERT}/tx/${m.hash}`);
+if (quote) {
+  let s = { pending: true } as { pending?: boolean; status?: string; fiat?: number; fiatCurrency?: string; payment?: string };
+  for (let n = 0; s.pending && n < 20; n++) { s = await cashout({ action: "settle", memo: quote.memo }); if (s.pending) await sleep(3000); }
+  console.log(`QR: ${s.status}, ${s.fiat} ${s.fiatCurrency}, ${EXPERT}/tx/${s.payment}`);
+  process.exit(s.status === "paid" ? 0 : 1);
+}
 const line = (await horizon.loadAccount(kp.publicKey())).balances.find((b) => "asset_code" in b && b.asset_code === "USDC");
 console.log(`USDC on Stellar at ${kp.publicKey()}: ${line?.balance}`);
 if (!Number(line?.balance)) process.exit(1);

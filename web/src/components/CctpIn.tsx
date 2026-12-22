@@ -34,11 +34,12 @@ async function burnFromWallet(src: Src, amount: string, recipient: string, fast:
   return r!.hash as string;
 }
 
-export function CctpIn() {
+/** `pay`: burn exactly this much to exactly this address (a QR quote), then call `onDone`. */
+export function CctpIn({ pay, onDone }: { pay?: { to: string; usdc: string }; onDone?: () => void } = {}) {
   const [domain, setDomain] = useState(26);
-  const [amount, setAmount] = useState("5");
+  const [amount, setAmount] = useState(pay?.usdc ?? "5");
   const [fast, setFast] = useState(false);
-  const [recipient, setRecipient] = useState("");
+  const [recipient, setRecipient] = useState(pay?.to ?? "");
   const [burn, setBurn] = useState("");
   const [step, setStep] = useState("");
   const [err, setErr] = useState("");
@@ -63,6 +64,7 @@ export function CctpIn() {
     const j = await r.json();
     if (!r.ok) throw new Error(j.error);
     setDone(j);
+    onDone?.();
   }
 
   async function go(withWallet: boolean) {
@@ -83,15 +85,16 @@ export function CctpIn() {
   const okRecipient = /^[GCM][A-Z2-7]{55}([A-Z2-7]{13})?$/.test(recipient.trim());
   return (
     <section className="panel mt" style={{ maxWidth: 640 }}>
-      <h2>Bring USDC from Arc or Base</h2>
-      <p className="note">
+      <h2>{pay ? `Burn ${pay.usdc} USDC on Arc or Base` : "Bring USDC from Arc or Base"}</h2>
+      {pay && <p className="note">Circle CCTP mints it on Stellar to the anchor&apos;s payout account, under an id of this quote&apos;s own, and the anchor pays the QR.</p>}
+      {!pay && <p className="note">
         Hold USDC on another chain? Burn it there through Circle CCTP and it is minted to your Stellar address, ready to put
         on offer. Circle&apos;s forwarder receives it on Stellar and Titian completes the transfer for you, so a wallet with
         no XLM works too; a G… account needs a USDC trustline. Testnet: Arc pays gas in USDC, Base Sepolia needs a little ETH.
-      </p>
+      </p>}
       <div className="field">
-        <label htmlFor="cin-to">Your Stellar address</label>
-        <input id="cin-to" placeholder="G…, C… or M…" value={recipient} onChange={(e) => setRecipient(e.target.value)} disabled={busy} />
+        <label htmlFor="cin-to">{pay ? "Minted to" : "Your Stellar address"}</label>
+        <input id="cin-to" placeholder="G…, C… or M…" value={recipient} onChange={(e) => setRecipient(e.target.value)} disabled={busy || !!pay} />
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
         <div className="field">
@@ -103,13 +106,13 @@ export function CctpIn() {
         </div>
         <div className="field">
           <label htmlFor="cin-amt">Amount of USDC</label>
-          <input id="cin-amt" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))} disabled={busy} />
+          <input id="cin-amt" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ""))} disabled={busy || !!pay} />
         </div>
       </div>
-      <label className="sub">
+      {!pay && <label className="sub">
         <input type="checkbox" checked={fast} onChange={(e) => setFast(e.target.checked)} disabled={busy} /> Fast transfer: Circle attests
         at soft finality for a small fee (Iris&apos;s quote); off, it waits for hard finality and costs nothing
-      </label>
+      </label>}
       <button type="button" className="btn light wide mt" disabled={busy || !okRecipient || !(Number(amount) > 0)} onClick={() => go(true)}>
         {step || `Burn ${amount} USDC with my EVM wallet`}
       </button>

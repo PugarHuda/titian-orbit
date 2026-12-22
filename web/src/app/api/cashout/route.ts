@@ -1,5 +1,5 @@
 // Cash out to any QR code through the anchor: Fystack holds the USDC, Gaian pays the QR.
-//   POST { action: "quote", qr?, amount?, country? }  (Authorization: Bearer <SEP-10 token>)
+//   POST { action: "quote", qr?, amount?, country?, via?: "cctp" }  (Authorization: Bearer <SEP-10 token>)
 //        -> { to, memo, usdc, beneficiary, fiat, fiatCurrency, rate }: send usdc to `to` with `memo`
 //   POST { action: "settle", memo, hash? } -> deposit, Gaian payment and treasury refill (or refund);
 //        without hash the anchor looks for the memo on the ledger (a phone wallet paid a SEP-7 QR): 202 until it lands
@@ -53,7 +53,9 @@ export async function POST(req: Request) {
     const qr = typeof b.qr === "string" && b.qr.length < 600 ? b.qr : m.sample;
     const amount = Number(b.amount ?? m.amount);
     if (!(amount > 0) || amount > m.max) return fail("amount out of range");
-    return json(await quoteCashout(s.sub, qr, amount, country));
+    // via "cctp": the USDC is burned on Base or Arc towards `to`, an M… address, instead of sent with a memo
+    if (b.via === "cctp" && !s.sub.startsWith("G")) return fail("paying from another chain needs a G… account, so a refund can always reach you");
+    return json(await quoteCashout(s.sub, qr, amount, country, b.via === "cctp"));
   } catch (e) {
     return fail((e as Error).message, 502);
   }

@@ -9,6 +9,7 @@ import { EXPERT, HORIZON_URL, PASSPHRASE, USDC_ISSUER, sep7Pay } from "@/lib/con
 import { passkeyKeypair } from "@/lib/passkey";
 import { ReservesCheck } from "./ReservesCheck";
 import { connectWallet, signIn, signWith } from "@/lib/wallet";
+import { CctpIn } from "./CctpIn";
 import { useT } from "./Lang";
 import { submitTx } from "@/lib/submit";
 
@@ -36,6 +37,9 @@ export function Cashout() {
   const [withXlm, setWithXlm] = useState(false);
   const [phone, setPhone] = useState(false);
   const [sep7, setSep7] = useState<{ uri: string; img: string } | null>(null);
+  // paid from another chain: the quote to burn for, and how to settle it afterwards
+  const [chain, setChain] = useState(false);
+  const [burn, setBurn] = useState<{ to: string; usdc: string; settle: () => void } | null>(null);
   const [history, setHistory] = useState<Done[]>([]);
   useEffect(() => { fetch("/api/treasury").then((r) => r.json()).then((j) => !j.error && setTr(j)).catch(() => {}); }, [done]);
   // the refill is the treasury's own step: follow it until Fystack's MPC signers have sent it
@@ -74,7 +78,7 @@ export function Cashout() {
   }
 
   async function run(mode: "test" | "wallet" | "passkey") {
-    setErr(""); setMsg(""); setQuote(null); setDone(null); setDeposit(""); setSep7(null);
+    setErr(""); setMsg(""); setQuote(null); setDone(null); setDeposit(""); setSep7(null); setBurn(null);
     try {
       const h = new Horizon.Server(HORIZON_URL);
       const usdc = new Asset("USDC", USDC_ISSUER);
@@ -106,8 +110,23 @@ export function Cashout() {
         return j;
       };
       setStep(t("Gaian is reading the QR code and pricing it…"));
-      const q = await call<Quote>({ action: "quote", country, ...(qr.trim() ? { qr: qr.trim() } : {}), ...(amount ? { amount: Number(amount) } : {}) });
+      const q = await call<Quote>({ action: "quote", country, ...(qr.trim() ? { qr: qr.trim() } : {}), ...(amount ? { amount: Number(amount) } : {}), ...(chain ? { via: "cctp" } : {}) });
       setQuote(q);
+      if (chain) {
+        const settle = async () => {
+          setBurn(null); setStep(t("The anchor is paying the QR through Gaian…"));
+          try {
+            for (let n = 0; n < 30; n++) {
+              const r = await call<Done & { pending?: boolean }>({ action: "settle", memo: q.memo });
+              if (!r.pending) { setDone(r); break; }
+              await new Promise((x) => setTimeout(x, 3000));
+            }
+          } catch (e) { setErr((e as Error).message); }
+          setStep("");
+        };
+        setBurn({ to: q.to, usdc: q.usdc, settle });
+        return;
+      }
       if (phone) {
         // SEP-7: any Stellar wallet on a phone scans this and pays; the anchor finds the memo on the ledger
         const uri = sep7Pay(q);
@@ -187,6 +206,10 @@ export function Cashout() {
           <input type="checkbox" checked={phone} onChange={(e) => setPhone(e.target.checked)} />
           {t("Pay from the same account in a phone wallet (SEP-7 QR)")}
         </label>
+        <label className="mt" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input type="checkbox" checked={chain} onChange={(e) => setChain(e.target.checked)} />
+          {t("Pay with USDC on Base or Arc (Circle CCTP); the wallet here only signs in, for a refund")}
+        </label>
         {sep7 && (
           <div className="mt" role="status">
             {/* eslint-disable-next-line @next/next/no-img-element -- a generated data: URL */}
@@ -198,6 +221,7 @@ export function Cashout() {
         <button type="button" className="btn wide mt" disabled={!!step} onClick={() => run("wallet")}>{t("Pay from my wallet")}</button>
         <button type="button" className="btn light wide mt" disabled={!!step} onClick={() => run("passkey")}>{t("Use a passkey instead of a wallet")}</button>
         {msg && <p className="note" role="status">{msg}</p>}
+        {burn && <CctpIn pay={burn} onDone={burn.settle} />}
         {err && <p className="err" role="alert">{err}</p>}
         <ol className="checks mt" aria-live="polite">
           {quote && <li className="yes"><b>{t("Quote (Gaian)")}</b> {quote.usdc} USDC → {quote.fiat} {quote.fiatCurrency} ({t("includes a 1% buffer for the rate moving; what Gaian does not use stays with the anchor as its fee")}){who ? ` · ${[who.merchantName, who.beneficiaryName, who.name].find((x) => x && x !== "UNKNOWN") ?? (who.isValid ? t("valid QR") : "")}` : ""} · memo {quote.memo}</li>}
