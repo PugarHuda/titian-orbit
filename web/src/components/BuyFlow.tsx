@@ -202,8 +202,17 @@ export function BuyFlow({
    *  the account's own signature and submits. The buyer needs no XLM at all. */
   async function sponsored(account: string, sign: (xdr: string) => Promise<string>) {
     const { Horizon, TransactionBuilder } = await import("@stellar/stellar-sdk");
-    const { xdr } = await post<{ xdr: string }>("/api/sponsor", { account });
-    await submitTx(new Horizon.Server(HORIZON_URL), TransactionBuilder.fromXDR(await sign(xdr), PASSPHRASE));
+    // the transaction uses the anchor's sequence number: when two visitors ask at once, one of them is refused
+    // and asks for a new one
+    for (let tries = 0; ; tries++) {
+      const { xdr } = await post<{ xdr: string }>("/api/sponsor", { account });
+      try {
+        return void await submitTx(new Horizon.Server(HORIZON_URL), TransactionBuilder.fromXDR(await sign(xdr), PASSPHRASE));
+      } catch (e) {
+        if (tries >= 3) throw e;
+        await new Promise((r) => setTimeout(r, 1000 + Math.random() * 3000));
+      }
+    }
   }
 
   async function sponsorWallet() {

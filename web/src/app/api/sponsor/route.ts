@@ -7,7 +7,7 @@ import { sponsorTrustline } from "@/lib/sponsor";
 export async function POST(req: Request) {
   const { account } = await req.json();
   if (!isAccount(account)) return fail("account must be a G… address");
-  if (await limited(`sponsor:${ipOf(req)}`, 5, 3600)) return fail("too many sponsored accounts from here: try again in an hour", 429);
+  if (await limited(`sponsor:${ipOf(req)}`, 20, 3600)) return fail("too many sponsored accounts from here: try again in an hour", 429);
   try {
     return json({ xdr: await sponsorTrustline(account) });
   } catch (e) {
