@@ -1,11 +1,11 @@
 # titian-sdk
 
-Let your users buy USDC on Stellar with a bank transfer. Testnet. No dependencies, and not on npm yet: copy
-`index.js`, or in a browser import it from `https://cdn.jsdelivr.net/gh/PugarHuda/titian-orbit@main/sdk/index.js`.
-For a button with the whole flow behind it, use [`embed.js`](../web/public/embed.js) instead.
+Let your users buy USDC on Stellar with a bank transfer. Testnet only, no dependencies: `npm install titian-sdk`, or in a
+browser import it from `https://cdn.jsdelivr.net/npm/titian-sdk@0.1.0/index.js`.
+For a button with the whole flow behind it, use [`embed.js`](https://github.com/PugarHuda/titian-orbit/blob/main/web/public/embed.js) instead.
 
 ```js
-import { Titian } from "./index.js";
+import { Titian } from "titian-sdk";
 
 const titian = new Titian();
 await titian.signIn(account, (xdr) => wallet.sign(xdr));       // SEP-10
