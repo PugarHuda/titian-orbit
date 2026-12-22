@@ -19,7 +19,7 @@
 | Muxed addresses (CAP-67, CAP-84): the ledger's own record of what a payment is for | the escrow, or Circle's CctpForwarder, pays the anchor's account under an id of the order or quote, and that USDC pays the buyer's QR code (`web/src/lib/treasury.ts`) |
 | Circle CCTP v2 in both directions, through a settlement hook and Circle's CctpForwarder | `contracts/cctp-hook`, `web/src/lib/cctp.ts` |
 | SEP-45 and passkey smart accounts (Smart Account Kit) | `web/src/lib/sep45.ts`, `web/src/lib/smartwallet.ts` |
-| Stellar Registry | contract and WASM named `unverified/titian-ramp`, version 1.6.0 |
+| Stellar Registry | contract and WASM named `unverified/titian-ramp`, version 1.7.0 |
 | The anchor's SEP-1 `SIGNING_KEY` as an attestation key | `/api/attest?a=G…`: an account's seller and buyer record, signed, so another app can check it without reading Soroban |
 
 **Any anchor can gate an offer.** `gate` is just an address: a seller can name another SEP-10 anchor instead of

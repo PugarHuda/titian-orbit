@@ -3,7 +3,7 @@ import { Networks } from "@stellar/stellar-sdk";
 export const RPC_URL = "https://soroban-testnet.stellar.org";
 export const HORIZON_URL = "https://horizon-testnet.stellar.org";
 export const PASSPHRASE = Networks.TESTNET;
-export const CONTRACT_ID = process.env.NEXT_PUBLIC_CONTRACT_ID || "CCNG43ODYFTWANQTSDJJEANOV22DHSSDMEIIC6IFWCURLUNMHJNO3GYB";
+export const CONTRACT_ID = process.env.NEXT_PUBLIC_CONTRACT_ID || "CBHIDPNA2ZPH5YHLXFFEBHEMBR7GTCNEPKRMWNYAGIXQOQE3CTI6IJBK";
 // the anchor's relayer account: it submits buyer actions (reserve, dispute) for accounts that hold no XLM. Display only.
 export const ANCHOR_ACCOUNT = "GC2TA6GEYIMV3XJGR5L2XGPMSGUW7PKLJ3LQBGHQZK4LUJBDQMZLK4AU";
 export const USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
@@ -17,7 +17,7 @@ export const sep7Pay = (q: { to: string; usdc: string; memo: string }) =>
 export const REFLECTOR_CEX = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
 /** The standing challenge on /bounty: an offer on the PayPal rail whose payee is at a reserved TLD, so nobody can be paid
  *  there and no honest proof exists. Kept out of the order book (`listOffers`). Seeded by scripts/seed.mjs. */
-export const BOUNTY = { offer: Number(process.env.NEXT_PUBLIC_BOUNTY_OFFER || 17), prize: 5, payee: "nobody@titian-bounty.invalid" };
+export const BOUNTY = { offer: Number(process.env.NEXT_PUBLIC_BOUNTY_OFFER || 3), prize: 5, payee: "nobody@titian-bounty.invalid" };
 export const EXPERT = "https://stellar.expert/explorer/testnet";
 
 export const USDC_UNIT = 10_000_000n;

@@ -51,6 +51,8 @@ below was built after it, during **Stellar Hacks: Full Orbit**:
 - **A wallet with no app.** A passkey smart account (`C…`) with no XLM and no trustline, SEP-45 sign-in, a recovery key.
 - **Pay a QR code from your bank.** The USDC a bank transfer releases pays a local QR (PIX, QRIS, VietQR…) straight from
   the escrow: 4.60 EUR in, 25 BRL out, released in [`6feda47d…`](https://stellar.expert/explorer/testnet/tx/6feda47dd246fc045b544cbde115fe47c8db636fcf6cd5753d0c4e1d10457488) and paid in [`b52a0b5d…`](https://stellar.expert/explorer/testnet/tx/b52a0b5d135fe6663fa502d57d039c7daee912bb1a3aab8fb6e713f004a07fec).
+- **Contract v1.7.** The rules of v1.6 with storage that costs 17 times less, made on the day testnet's rent rose past what
+  one transaction can pay ([docs/roadmap.md](docs/roadmap.md#storage-rent-and-why-orders-cost-more-on-testnet-since-2026-12-22)).
 - **Contract v1.6.** Chargebacks proven on-chain that block the buyer until they repay, underpaid orders released in
   part, limits per payment rail, one claim from several attestors, Trustless Work escrows in tranches ([docs/v16.md](docs/v16.md)).
 - **PayPal proof in the browser.** An [extension](extension) finds the payment and proves it, with no terminal: order #130 settled
@@ -95,7 +97,7 @@ Trust model, limits, disputes and remittances in detail: [docs/how-it-works.md](
 
 | Part | Status |
 |---|---|
-| Soroban escrow + on-chain proof check (v1.6.0, attested build, in the Stellar Registry) | **Real**, Stellar testnet |
+| Soroban escrow + on-chain proof check (v1.7.0, attested build, in the Stellar Registry) | **Real**, Stellar testnet |
 | Second oracle: USDC peg on RedStone + Reflector CEX, EUR cross-checked on Reflector's EURC pipeline | **Real**, testnet feeds |
 | Pay by bank, receive USDC on Base Sepolia or Arc (Circle CCTP v2 + forwarding service) | **Real**, testnet |
 | USDC from Arc or Base into a Stellar account (Circle CCTP v2 + Circle's CctpForwarder) | **Real**, testnet |
@@ -116,10 +118,11 @@ open risks: [docs/real-vs-simulated.md](docs/real-vs-simulated.md).
 ## On-chain
 
 - App and anchor home domain: `titian-orbit.vercel.app` (Stellar testnet)
-- Escrow v1.6: [`CCNG43ODYFTWANQTSDJJEANOV22DHSSDMEIIC6IFWCURLUNMHJNO3GYB`](https://stellar.expert/explorer/testnet/contract/CCNG43ODYFTWANQTSDJJEANOV22DHSSDMEIIC6IFWCURLUNMHJNO3GYB),
+- Escrow v1.7: [`CBHIDPNA2ZPH5YHLXFFEBHEMBR7GTCNEPKRMWNYAGIXQOQE3CTI6IJBK`](https://stellar.expert/explorer/testnet/contract/CBHIDPNA2ZPH5YHLXFFEBHEMBR7GTCNEPKRMWNYAGIXQOQE3CTI6IJBK),
   Registry name `unverified/titian-ramp`, WASM built and signed by CI from tag
-  [`v1.6.0`](https://github.com/PugarHuda/titian-orbit/releases/tag/v1.6.0):
-  `gh attestation verify titian-ramp_v1.6.0.wasm -R PugarHuda/titian-orbit`
+  [`v1.7.0`](https://github.com/PugarHuda/titian-orbit/releases/tag/v1.7.0):
+  `gh attestation verify titian-ramp_v1.7.0.wasm -R PugarHuda/titian-orbit`
+- Escrow v1.6, until 2026-12-22, with that week's orders: [`CCNG43OD…`](https://stellar.expert/explorer/testnet/contract/CCNG43ODYFTWANQTSDJJEANOV22DHSSDMEIIC6IFWCURLUNMHJNO3GYB)
 - Demo video (2:40): https://youtu.be/1PdkjpwYUYM
 
 ## Run it

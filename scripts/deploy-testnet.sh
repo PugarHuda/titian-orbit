@@ -1,21 +1,19 @@
 #!/usr/bin/env bash
-# Build, deploy and seed the Titian ramp on Stellar testnet.
-# Needs: stellar CLI, identities titian-admin / titian-anchor / titian-seller-* , .secrets.env
+# Deploys the ramp to Stellar testnet and gets it ready for the app: the code, two oracle guards, the rails, offers and juror
+# pool (web/scripts/seed.mjs). WASM is the release workflow's build, so stellar.expert can verify it:
+#   gh release download v1.7.0 && WASM=$PWD/titian-ramp_v1.7.0.wasm scripts/deploy-testnet.sh
+# CID=<id> resumes. Needs the stellar CLI, the titian-admin identity and .secrets.env.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-
-REFLECTOR_FX=CCSSOHTBL3LEWUCBBEB5NJFC2OKFRC74OWEIJIZLRJBGAAU4VMU5NV4W   # Reflector forex feed (testnet)
-USDC=$(stellar contract id asset --asset USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5 --network testnet)
-
-cargo test -q
-# WASM=<file> deploys a CI-built release (see .github/workflows/release.yml) so stellar.expert can verify it
-if [ -z "${WASM:-}" ]; then stellar contract build; WASM=target/wasm32v1-none/release/titian_ramp.wasm; fi
-CID=$(stellar contract deploy --wasm "$WASM" \
-  --source titian-admin --network testnet --alias titian-ramp -- \
-  --admin titian-admin --usdc "$USDC" --oracle "$REFLECTOR_FX" --band_bps 300 --intent_ttl 3600)
-echo "contract: $CID"
-# keep the code and the instance alive well past judging (testnet max is about 180 days)
-stellar contract extend --wasm "$WASM" --ledgers-to-extend 3000000 --source titian-admin --network testnet
-stellar contract extend --id "$CID" --ledgers-to-extend 3000000 --source titian-admin --network testnet
+N="--network testnet"
+REFLECTOR_CEX=CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63
+REDSTONE=CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3
+HOOK=CBBLIPVPHJPOKOHRLJ56QHD57IO2J56KR5MUDGLYA6EXQXFND336AT4Q
+CID=$(cd web && node scripts/deploy.ts "$WASM" ${CID:-} | tee /dev/stderr | tail -1)
+call() { stellar contract invoke --id "$1" $N --source titian-admin -- "${@:2}" >/dev/null; }
+# a day-old source still counts (RedStone writes about every 12 h); one USDC feed is enough to trade
+call "$CID" set_guard --key USDC --guard "{\"sources\":[{\"RedStone\":[\"$REDSTONE\",\"USDC\"]},{\"Reflector\":[\"$REFLECTOR_CEX\",\"USDC\"]}],\"quorum\":1,\"max_age\":86400,\"max_div_bps\":100}"
+call "$CID" set_guard --key EUR --guard "{\"sources\":[{\"Reflector\":[\"$REFLECTOR_CEX\",\"EURC\"]}],\"quorum\":2,\"max_age\":86400,\"max_div_bps\":200}"
 (cd web && node scripts/seed.mjs "$CID")
+echo "when the app points at it: stellar contract invoke --id $HOOK $N --source titian-admin -- set_escrow --escrow $CID"
 echo "NEXT_PUBLIC_CONTRACT_ID=$CID"

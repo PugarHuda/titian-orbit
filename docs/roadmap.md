@@ -57,6 +57,13 @@
 
 That day testnet's contract state passed its 7 GB target, and the protocol's rent price rose about 40 times in three
 hours, for every contract. One order went from about 2 XLM in fees to over 100. The accounts that pay the fees now refill
-themselves from Friendbot ([`channels.ts`](../web/src/lib/channels.ts)), and visitors still pay nothing. What remains: the
-contract keeps each order's records for 120 days, so if the rent rises several times more, a single call could pass the
-protocol's cap of 429 XLM. The next version should ask for 7 days and extend later, which costs about 17 times less.
+themselves from Friendbot ([`channels.ts`](../web/src/lib/channels.ts)), and visitors still pay nothing. Six
+hours later one call needed 449 XLM, more than a transaction's fee field can hold (429), and orders stopped. Two changes:
+
+- A call that passes 429 XLM goes out inside a fee bump, whose fee is an int64 ([`ramp.ts`](../web/src/lib/ramp.ts)).
+- Contract v1.7 keeps records for a week, the network's minimum, where v1.6 paid for 120 days on every write. That is about
+  17 times less. A record that is not touched for a week is archived, not deleted, and the next call that names it
+  restores it, so a spent payment id cannot be used twice.
+
+What remains: the code and the instance are prepaid for 30 days, to 2027-01-21 ([`deploy.ts`](../web/scripts/deploy.ts)).
+After that, the first call restores them and pays for it. A mainnet deployment would extend them on a schedule.

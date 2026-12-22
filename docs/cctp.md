@@ -8,7 +8,7 @@ buyer needs no EVM gas, and the forwarding fee comes out of the minted USDC.
 | | testnet |
 |---|---|
 | Hook contract (`contracts/cctp-hook`, v0.1.0) | [`CBBLIPVPHJPOKOHRLJ56QHD57IO2J56KR5MUDGLYA6EXQXFND336AT4Q`](https://stellar.expert/explorer/testnet/contract/CBBLIPVPHJPOKOHRLJ56QHD57IO2J56KR5MUDGLYA6EXQXFND336AT4Q) |
-| Escrow it serves (admin-updatable: `set_escrow`) | v1.6 `CCNG43ODYFTWANQTSDJJEANOV22DHSSDMEIIC6IFWCURLUNMHJNO3GYB` (v1.5 `CAYBCZ5M…` until 2026-12-22, v1.4 before) |
+| Escrow it serves (admin-updatable: `set_escrow`) | v1.7 `CBHIDPNA2ZPH5YHLXFFEBHEMBR7GTCNEPKRMWNYAGIXQOQE3CTI6IJBK` (v1.6 on 2026-12-22, v1.5 `CAYBCZ5M…` until 2026-12-22, v1.4 before) |
 | Admin | CLI identity `cctp-spike` (`GCZWKQ5D…X56CT`) |
 | TokenMessengerMinter / USDC SAC | `CDNG7HXA…LRTHP` / `CBIELTK6…DAMA` (Titian's USDC) |
 | Deploy tx | [`41014b60…`](https://stellar.expert/explorer/testnet/tx/41014b6013de4dba71c653b8bd54e9ff654205af1a34065c63a9850f5122c7b2) |

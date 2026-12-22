@@ -9,7 +9,7 @@ How to build, test, run and deploy Titian. Plain commands, Stellar testnet only.
 | `contracts/ramp` | The Soroban escrow (Rust, soroban-sdk 30.1). `src/lib.rs` contract, `src/proof.rs` Reclaim claim check, `src/oracle.rs` price feeds, `src/tw.rs` Trustless Work, `src/test.rs` tests |
 | `web` | Next.js 16 app: the SEP-1/6/10/12/24/31/38 anchor (`src/app/api`, `src/lib/anchor.ts`), the pages, the relayer |
 | `web/scripts` | Journey scripts that act as a wallet or a sending anchor over public HTTP; `judge.ts` is the one-command check |
-| `scripts` | Contract deploy scripts (`deploy-testnet.sh`, `v16-testnet.sh`) |
+| `scripts` | Contract deploy scripts (`deploy-testnet.sh` for the current one) |
 | `extension` | Chrome extension that proves a PayPal payment: `npm ci --ignore-scripts && npm run build && npm test` |
 | `sdk` | A small JavaScript client over the public HTTP API: `node --test sdk/` |
 | `docs` | Anchor notes, the SDF anchor-test config, the security review, testnet logs |
@@ -72,7 +72,8 @@ sequence number.
 
 ## On-chain references
 
-- Escrow (v1.6, the app's contract): `CCNG43ODYFTWANQTSDJJEANOV22DHSSDMEIIC6IFWCURLUNMHJNO3GYB` ([docs/v16-testnet.md](docs/v16-testnet.md))
+- Escrow (v1.7, the app's contract): `CBHIDPNA2ZPH5YHLXFFEBHEMBR7GTCNEPKRMWNYAGIXQOQE3CTI6IJBK`
+- Escrow v1.6 (2026-12-22): `CCNG43ODYFTWANQTSDJJEANOV22DHSSDMEIIC6IFWCURLUNMHJNO3GYB` ([docs/v16-testnet.md](docs/v16-testnet.md))
 - Escrow v1.5 (until 2026-12-22): `CAYBCZ5M6JYWWTDIACO5SXGHNKXDDO5DW727KOZJJRS6ZX5HVLSTOWNL`
 - SEP-45 web auth (SDF sep45-reference v0.1.3, unmodified): `CCQYB3NTEDFRFKQ7X3AYKWA3BDMQTRAFELSZV6J3BXWUAUKABDQPGV44`
 - Escrow v1.4: `CAZOT6X7PXNCGSGPYICAKTTIPWVBGZ6HJYROKKFMZXY2JQFUJRGM6JF4`

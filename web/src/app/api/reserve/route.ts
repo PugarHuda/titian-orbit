@@ -18,11 +18,11 @@ import { sealPayee } from "@/lib/seal";
 /** The /bounty pot holds five orders. When it is full, the oldest one that has had its ten minutes makes room. */
 async function makeRoom() {
   for (let n = 0; n < 5; n++) {
-    const id = (await kv([["RPOP", "titian:bounty:orders"]]))?.[0];
+    const id = (await kv([["RPOP", `titian:bounty:orders:${CONTRACT_ID}`]]))?.[0];
     if (typeof id !== "string") return;
     const o = await intentView(Number(id)).catch(() => null); // gone: already settled or cancelled
     if (!o || o.offerId !== BOUNTY.offer) continue;
-    if (o.created > Date.now() / 1000 - 600) return void (await kv([["RPUSH", "titian:bounty:orders", id]]));
+    if (o.created > Date.now() / 1000 - 600) return void (await kv([["RPUSH", `titian:bounty:orders:${CONTRACT_ID}`, id]]));
     if (await cancel(o.intentId).then(() => true, () => false)) return;
   }
 }
@@ -113,7 +113,7 @@ export async function POST(req: Request) {
   if (bounty && offer.available < amount) await makeRoom();
   try {
     const { intentId, hash } = await reserve(recipient, Number(b.offerId), amount, ref, onward);
-    if (bounty) await kv([["LPUSH", "titian:bounty:orders", String(intentId)]]);
+    if (bounty) await kv([["LPUSH", `titian:bounty:orders:${CONTRACT_ID}`, String(intentId)]]);
     after(() => keepFunded(anchorKeypair().publicKey(), 4000).catch((e) => console.error("anchor XLM", e)));
     // the demo seller restocks as it sells, so a busy hour does not leave the next visitor without a seller
     if (offer.provider === "demo" && offer.currency === "EUR") after(() => topUpEur().catch((e) => console.error("liquidity", e)));

@@ -7,16 +7,16 @@ import { treasuryReady, treasuryStatus } from "@/lib/treasury";
 
 export const metadata = { title: "The numbers, from the chain · Titian" };
 
-// The app moved to v1.4 on 2026-12-20; the v1.3.1 contract keeps its history (every order,
+// The app moved to v1.7 on 2026-12-22; the v1.6 contract keeps its history (every order,
 // proof and ruling until then), shown here beside the live one.
-const V13 = "CDETTMV5TZLO7GS76WJ2KLQ2TEMSU77B6SVXJEO4MGWICGW5ZNLBD2SY";
+const V16 = "CCNG43ODYFTWANQTSDJJEANOV22DHSSDMEIIC6IFWCURLUNMHJNO3GYB";
 // corridors the Reflector forex oracle prices on testnet; Gaian's rates fill in the rest
 const REFLECTOR = ["EUR", "GBP", "BRL", "MXN", "ARS", "CHF", "CAD", "THB"];
 
 async function v13() {
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const c = (await contract.Client.from({ contractId: V13, rpcUrl: RPC_URL, networkPassphrase: PASSPHRASE })) as any;
+    const c = (await contract.Client.from({ contractId: V16, rpcUrl: RPC_URL, networkPassphrase: PASSPHRASE })) as any;
     const t = (await c.totals()).result as { orders: number; settled: number; disputes: number };
     return { offers: Number((await c.offer_count()).result), orders: Number(t.orders), settled: Number(t.settled), disputes: Number(t.disputes) };
   } catch {
@@ -134,12 +134,11 @@ export default async function Stats() {
 
       {v && (
         <section className="panel mt">
-          <h2 suppressHydrationWarning data-i18n="">Before the v1.4 switch</h2>
+          <h2 suppressHydrationWarning data-i18n="">Before the v1.7 switch</h2>
           <p className="sub">
-            <span suppressHydrationWarning data-i18n="v13A">Until 2026-12-20 the app ran on contract v1.3.1,</span>{" "}
-            <a href={`https://stellar.expert/explorer/testnet/contract/${V13}`}>{V13.slice(0, 6)}…{V13.slice(-4)}</a>: {v.offers} <span suppressHydrationWarning data-i18n="v13Offers">offers,</span> {v.orders} <span suppressHydrationWarning data-i18n="v13Orders">orders,</span>
-            {" "}{v.settled} <span suppressHydrationWarning data-i18n="v13Settled">settled,</span> {v.disputes} <span suppressHydrationWarning data-i18n="v13B">disputes. Its history stays on-chain; the live contract above is v1.6 (sealed juror
-            votes, refundable buyer deposits, mediated splits, post-settlement hooks).</span>
+            <span suppressHydrationWarning data-i18n="v13A">Until 2026-12-22 the app ran on contract v1.6,</span>{" "}
+            <a href={`https://stellar.expert/explorer/testnet/contract/${V16}`}>{V16.slice(0, 6)}…{V16.slice(-4)}</a>: {v.offers} <span suppressHydrationWarning data-i18n="v13Offers">offers,</span> {v.orders} <span suppressHydrationWarning data-i18n="v13Orders">orders,</span>
+            {" "}{v.settled} <span suppressHydrationWarning data-i18n="v13Settled">settled,</span> {v.disputes} <span suppressHydrationWarning data-i18n="v13B">disputes. Its history stays on-chain; the live contract above is v1.7: the same rules, with cheaper storage.</span>
           </p>
         </section>
       )}
