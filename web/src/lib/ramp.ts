@@ -15,6 +15,7 @@ export type Ramp = contract.Client & Record<string, (args?: any, opts?: any) => 
 //   a serverless function lives). So on the server a key-signed transaction is rebuilt on the fresh
 //   sequence with a 45 s time bound right before it goes out, and rebuilt again if it is refused or
 //   still not in a ledger when that bound has passed (it can no longer land, so no double send).
+// - a transaction that landed but FAILED is simulated again and resent (see below).
 const SEND_TIMEOUT = 45;
 const send = contract.AssembledTransaction.prototype.send;
 type SignFn = (xdr: string, opts: { networkPassphrase: string }) => Promise<{ signedTxXdr: string }>;
@@ -47,8 +48,15 @@ contract.AssembledTransaction.prototype.send = async function (this: contract.As
       await resign(this, sign as SignFn);
       continue;
     }
-    if (sent.getTransactionResponse?.status === "FAILED") throw new Error("the transaction failed on-chain: please try again");
-    return sent;
+    if (sent.getTransactionResponse?.status !== "FAILED") return sent;
+    // A failed transaction changed nothing, so sending it again is safe. The usual cause: what the
+    // call reads moved between simulation and ledger (Reflector posts a price round every 5 minutes),
+    // so its footprint is stale. Simulated afresh, it lands, or throws the contract's real reason.
+    if (n >= 4 || !canResign) throw new Error("the transaction failed on-chain: please try again");
+    await this.simulate();
+    void this.simulationData; // throws if the contract now refuses the call
+    this.signed = this.built;
+    await resign(this, sign as SignFn);
   }
 };
 

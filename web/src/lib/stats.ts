@@ -47,7 +47,7 @@ export async function stats() {
   const attestorUp = await fetch("https://attestor.reclaimprotocol.org:444/browser-rpc", { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false);
   const attestor = { up: attestorUp, ms: Date.now() - t0 };
   // the latest scheduled run of the live checks (anchor tests and wallet journeys), from GitHub
-  const live = await fetch("https://api.github.com/repos/PugarHuda/titian/actions/workflows/live.yml/runs?per_page=1&status=completed", {
+  const live = await fetch("https://api.github.com/repos/PugarHuda/titian-orbit/actions/workflows/live.yml/runs?per_page=1&status=completed", {
     headers: { accept: "application/vnd.github+json", "user-agent": "titian-stats" }, signal: AbortSignal.timeout(4000),
   }).then((r) => r.json(), () => null).then((j) => j?.workflow_runs?.[0] as { conclusion: string; updated_at: string; html_url: string } | undefined, () => undefined);
   return {

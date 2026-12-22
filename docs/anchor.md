@@ -1,8 +1,5 @@
 # A stateless anchor (SEP-1, 6, 10, 12, 24, 31, 38)
 
-(Moved out of the README to keep it short; links are relative to the repository root.)
-
-
 The anchor server (`web/src/app/{.well-known,auth,kyc,sep6,sep24,sep31,sep38}`) implements SEP-1, SEP-6, SEP-10,
 SEP-12, SEP-24, SEP-31 and SEP-38 without any database. The one exception is SEP-24 history: `/sep24/transactions` lists ids from a
 short per-account list in Redis, and the status of each comes from the contract.

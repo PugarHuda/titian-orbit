@@ -1,8 +1,5 @@
 # Things we learned the hard way
 
-(Moved out of the README to keep it short; links are relative to the repository root.)
-
-
 Notes for the next team building on Soroban:
 
 - **The PRNG seed differs between simulation and execution.** Our first jury draw wrote only the jurors it drew.

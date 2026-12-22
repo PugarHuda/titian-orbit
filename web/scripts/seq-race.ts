@@ -2,7 +2,7 @@
 // spends their sequence number with another transaction first, then sends them. Without the fix
 // both fail with txBadSeq; with it both land. usage: node scripts/seq-race.ts
 import assert from "node:assert/strict";
-import { Asset, BASE_FEE, Horizon, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Asset, BASE_FEE, Horizon, Keypair, Operation, SorobanDataBuilder, TransactionBuilder } from "@stellar/stellar-sdk";
 import { HORIZON_URL, PASSPHRASE } from "../src/lib/config.ts";
 import { keyClient, submitFresh } from "../src/lib/ramp.ts";
 
@@ -22,6 +22,15 @@ await bump();
 const sent = await call.signAndSend({ force: true });
 assert.equal(sent.getTransactionResponse?.status, "SUCCESS");
 console.log("soroban: resequenced and landed", sent.sendTransactionResponse?.hash);
+
+// Soroban: the state a call reads moved between its simulation and its ledger (a new oracle price
+// round, another order), so its footprint is stale and it traps on-chain: simulated again, it lands
+const stale = await (await keyClient(kp.secret())).config();
+const sim = stale.simulationData;
+Object.assign(stale, { simulationTransactionData: new SorobanDataBuilder(sim.transactionData).setReadOnly([]).build() });
+const fresh = await stale.signAndSend({ force: true });
+assert.equal(fresh.getTransactionResponse?.status, "SUCCESS");
+console.log("soroban: stale footprint simulated again and landed", fresh.sendTransactionResponse?.hash);
 
 // classic: a payment to itself, built before the sequence moves
 const pay = new TransactionBuilder(await h.loadAccount(kp.publicKey()), { fee: BASE_FEE, networkPassphrase: PASSPHRASE })

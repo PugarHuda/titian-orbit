@@ -80,7 +80,7 @@ export function Verify() {
           <button className="btn light" disabled={busy || !raw.trim()} onClick={() => run()}>{t(busy ? "Checking…" : "Verify")}</button>
           <button className="btn ghost" disabled={busy} onClick={example}>{t("Try the real PayPal proof")}</button>
         </div>
-        <p className="note">{t("The example is the PayPal sandbox payment that settled order #7 on contract v1.3.1, the app's contract until 2026-12-20; the v1.4 contract trusts the same PayPal rail.")}</p>
+        <p className="note">{t("The example proves the PayPal sandbox payment behind order #38 on contract v1.5 (2026-12-22).")}</p>
         {checks && (
           <ul className="checks" role="status">
             {checks.map((c, k) => <li key={k} className={c.ok ? "yes" : "no"}>{c.text}</li>)}

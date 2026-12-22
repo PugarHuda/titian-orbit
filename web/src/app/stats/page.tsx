@@ -69,7 +69,7 @@ export default async function Stats() {
           <a href={s.liveChecks.url} className={s.liveChecks.ok ? "okmsg" : "err"}>
             <span suppressHydrationWarning data-i18n="">{s.liveChecks.ok ? "passed" : "failed"}</span>, {new Date(s.liveChecks.at).toUTCString().slice(5, 22)} UTC
           </a>
-        ) : <a href="https://github.com/PugarHuda/titian/actions/workflows/live.yml" suppressHydrationWarning data-i18n="">on GitHub</a>}.
+        ) : <a href="https://github.com/PugarHuda/titian-orbit/actions/workflows/live.yml" suppressHydrationWarning data-i18n="">on GitHub</a>}.
       </p>
       <p className="note">
         <span suppressHydrationWarning data-i18n="sinceA">Since this contract was deployed:</span> {s.allTime.settled} <span suppressHydrationWarning data-i18n="sinceB">of</span> {s.allTime.orders} <span suppressHydrationWarning data-i18n="sinceC">orders settled,</span> {f(s.allTime.volume)} <span suppressHydrationWarning data-i18n="sinceD">USDC released,</span>
