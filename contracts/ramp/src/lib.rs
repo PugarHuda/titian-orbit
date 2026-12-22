@@ -35,8 +35,11 @@ pub const PRICE_SCALE: i128 = 10_000_000;
 /// USDC on Stellar has 7 decimals.
 const USDC_UNIT: i128 = 10_000_000;
 const DAY_LEDGERS: u32 = 17_280;
-// ponytail: 120 days, under testnet's 180-day max, so a demo outlives judging untouched
-const TTL_BUMP: u32 = 120 * DAY_LEDGERS;
+/// Records are kept for a week, the network's own minimum, and a write extends one that has less than a day left. Asking
+/// for 120 days cost 17 times as much once testnet's rent rose. Nothing is lost after that: a persistent entry is archived,
+/// not deleted, and the next call that names it restores it, so a spent payment id can never look unspent.
+const TTL_LOW: u32 = DAY_LEDGERS;
+const TTL_BUMP: u32 = 7 * DAY_LEDGERS;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -657,7 +660,7 @@ pub struct EscrowProven {
 pub struct Ramp;
 
 fn cfg(env: &Env) -> Config {
-    env.storage().instance().extend_ttl(TTL_BUMP, TTL_BUMP);
+    env.storage().instance().extend_ttl(TTL_LOW, TTL_BUMP);
     env.storage().instance().get(&Key::Config).unwrap()
 }
 
@@ -670,7 +673,7 @@ fn load<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, key: &Key)
 
 fn save<T: soroban_sdk::IntoVal<Env, soroban_sdk::Val>>(env: &Env, key: &Key, v: &T) {
     env.storage().persistent().set(key, v);
-    env.storage().persistent().extend_ttl(key, TTL_BUMP, TTL_BUMP);
+    env.storage().persistent().extend_ttl(key, TTL_LOW, TTL_BUMP);
 }
 
 fn next_id(env: &Env, key: Key) -> u64 {
