@@ -1,4 +1,4 @@
-import { Address, Horizon, Keypair, Transaction, TransactionBuilder, contract, hash, rpc, xdr } from "@stellar/stellar-sdk";
+import { Address, Horizon, Keypair, Transaction, TransactionBuilder, contract, hash, nativeToScVal, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { CONTRACT_ID, HORIZON_URL, PASSPHRASE, RPC_URL } from "./config.ts";
 
 // The contract spec is read from the chain, so these clients always match the deployed wasm.
@@ -171,4 +171,20 @@ export async function listOffers(all = false): Promise<Offer[]> {
   const now = BigInt(Math.floor(Date.now() / 1000));
   const open = (o: Offer) => !o.paused && !o.closed && (o.expires === 0n || now <= o.expires);
   return out.filter((o) => (all ? o.available > 0n || o.locked > 0n || o.bond > 0n : o.available > 0n && open(o)));
+}
+
+/** The refundable deposit each offer asks its buyers for, in bps (contract storage: it has no view). */
+export async function buyerDeposits(offerIds: number[]): Promise<Record<number, number>> {
+  if (!offerIds.length) return {};
+  const keyOf = (id: number) => xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({
+    contract: new Address(CONTRACT_ID).toScAddress(),
+    key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("BuyerDeposit"), nativeToScVal(BigInt(id), { type: "u64" })]),
+    durability: xdr.ContractDataDurability.persistent,
+  }));
+  const { entries } = await new rpc.Server(RPC_URL).getLedgerEntries(...offerIds.map(keyOf));
+  return Object.fromEntries(entries.map((e) => {
+    if (!("contractData" in e.val)) throw new Error("not contract data");
+    const d = e.val.contractData;
+    return [Number((scValToNative(d.key) as [string, bigint])[1]), Number(scValToNative(d.val))];
+  }));
 }

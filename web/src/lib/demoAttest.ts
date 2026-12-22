@@ -31,11 +31,14 @@ export async function signDemoClaim(p: {
   /** Tamper demo only: sign the claim for another order, or with an older payment time. */
   contextMessage?: string;
   paidAt?: number;
+  /** A reversal of an earlier payment: names that payment, under the demo rail's reversal recipe. */
+  paymentId?: string;
+  reversal?: boolean;
 }): Promise<ProofArg> {
   const key = process.env.DEMO_ATTESTOR_KEY;
   const providerHash = process.env.DEMO_PROVIDER_HASH;
   if (!key || !providerHash) throw new Error("demo attestor not configured");
-  const paymentId = hexlify(randomBytes(8)).slice(2);
+  const paymentId = p.paymentId ?? hexlify(randomBytes(8)).slice(2);
   const now = p.paidAt ?? Math.floor(Date.now() / 1000);
   const claim = {
     provider: "http",
@@ -44,7 +47,7 @@ export async function signDemoClaim(p: {
       contextAddress: "0x0",
       contextMessage: p.contextMessage ?? String(p.intentId),
       extractedParameters: { amount: p.amount, currency: p.currency, paymentId, recipient: p.recipient, timestamp: String(now) },
-      providerHash,
+      providerHash: p.reversal ? `${providerHash}-reversal` : providerHash,
     }),
     owner: new Wallet(key).address.toLowerCase(),
     timestampS: now,

@@ -11,10 +11,10 @@
 //
 // The user's USDC therefore sits in MPC custody, not in a hot key, from the moment it arrives;
 // the hot key only ever holds one float, which the treasury tops up under a written policy.
-import { Asset, BASE_FEE, Claimant, Horizon, Memo, Operation, Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Account, Asset, BASE_FEE, Claimant, Horizon, Memo, MuxedAccount, Operation, Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { createHash, randomBytes } from "node:crypto";
 import { anchorKeypair } from "./anchor.ts";
-import { HORIZON_URL, PASSPHRASE, USDC_ISSUER } from "./config.ts";
+import { CONTRACT_ID, HORIZON_URL, PASSPHRASE, USDC_ISSUER } from "./config.ts";
 import { fy, fystackReady, withdraw, withdrawal } from "./fystack.ts";
 import { type Market, MARKETS, call, gaianReady, marketOf, marketsOf, orderQr, parseQr, settleQr, userFor, waitApproved } from "./gaian.ts";
 import { kv, limited } from "./http.ts";
@@ -31,7 +31,10 @@ export async function treasuryAddress(): Promise<string> {
   return addr;
 }
 
-type Pending = { account: string; qr: string; amount: number; country: string; usdc: string; memo: string; to: string };
+type Pending = { account: string; qr: string; amount: number; country: string; usdc: string; memo: string; to: string;
+  /** Bank -> QR: the escrow order whose USDC pays this QR. It lands in the hot account under the order's
+   *  muxed id, never in the treasury, so nothing is refilled for it. */
+  order?: number };
 const key = (memo: string) => `titian:cashout:${memo}`;
 
 /** Prices `qr` and reserves a memo. `usdc` carries 1% over Gaian's quote for the minutes until
@@ -142,6 +145,53 @@ export async function settleCashout(memo: string, hash: string) {
   }
 }
 
+// ---- bank -> QR: a buyer pays a seller by bank transfer, and the released USDC pays a QR code ----
+
+const orderKey = (order: number) => `titian:qrorder:${CONTRACT_ID}:${order}`;
+/** Where the escrow pays an order that settles a QR: the hot account, muxed with the order's number. */
+export const orderAddress = (order: number) => new MuxedAccount(new Account(anchorKeypair().publicKey(), "0"), String(order)).accountId();
+
+/** Ties a quote to the order that will pay it. One order pays one QR, or the same USDC would count twice. */
+export async function bindOrder(memo: string, order: number, buyer: string, net: number) {
+  const raw = (await kv([["GET", key(memo)]]))?.[0];
+  if (typeof raw !== "string") throw new Error("that quote expired: ask for a new one");
+  const p = JSON.parse(raw) as Pending;
+  // a refund goes back as a payment or a claimable balance, which a contract account cannot take
+  if (!buyer.startsWith("G")) throw new Error("paying a QR needs a G… wallet for now, so a refund can always reach you");
+  if (p.account !== buyer) throw new Error("that quote belongs to another account");
+  if (net < Number(p.usdc)) throw new Error(`this order releases ${net} USDC, less than the ${p.usdc} the QR needs`);
+  if (p.order !== undefined && p.order !== order) throw new Error("that quote already belongs to another order");
+  const r = await kv([["SET", orderKey(order), memo, "NX", "EX", String(30 * 86400)], ["GET", orderKey(order)]]);
+  if (r?.[1] !== memo) throw new Error("this order already pays another QR");
+  await kv([["SET", key(memo), JSON.stringify({ ...p, order }), "EX", String(30 * 86400)]]);
+}
+
+type Change = { asset_code?: string; asset_issuer?: string; type: string; from?: string; to?: string; amount: string; destination_muxed_id?: string };
+/** USDC the escrow paid `hot` for `order` in one operation: the ledger's own record, by muxed id. */
+export const paidForOrder = (changes: Change[], order: number, hot: string) =>
+  changes.filter((c) => c.type === "transfer" && c.asset_code === "USDC" && c.asset_issuer === USDC_ISSUER && c.from === CONTRACT_ID && c.to === hot && c.destination_muxed_id === String(order))
+    .reduce((n, c) => n + Math.round(Number(c.amount) * 1e7), 0) / 1e7;
+
+/** The transaction in which the escrow paid the hot account for `order`, if it has. */
+async function escrowPayment(order: number): Promise<{ hash: string; amount: number } | null> {
+  const hot = anchorKeypair().publicKey();
+  const r = await fetch(`${HORIZON_URL}/accounts/${hot}/payments?order=desc&limit=200`, { cache: "no-store" });
+  const j = (await r.json()) as { _embedded?: { records: { transaction_hash: string; transaction_successful?: boolean; asset_balance_changes?: Change[] }[] } };
+  for (const x of j._embedded?.records ?? []) {
+    const amount = x.transaction_successful === false ? 0 : paidForOrder(x.asset_balance_changes ?? [], order, hot);
+    if (amount > 0) return { hash: x.transaction_hash, amount };
+  }
+  return null;
+}
+
+/** Pays the QR an order was bound to, once the escrow has released it. Safe to call at any time. */
+export async function settleOrderQr(order: number) {
+  const memo = (await kv([["GET", orderKey(order)]]))?.[0];
+  if (typeof memo !== "string") return null;
+  const hash = await depositWithMemo(memo);
+  return hash ? settleCashout(memo, hash) : null;
+}
+
 type Refill = { id?: string; status: string; auto_approved?: boolean; error?: string };
 
 /** The treasury tops the hot account up by `amount`, under Fystack's policy; one request per
@@ -181,6 +231,7 @@ async function refund(p: Pending, memo: string, amount: string, why: string) {
     .setTimeout(60).build();
   tx.sign(kp);
   const sent = await submitFresh(kp, tx);
+  if (p.order !== undefined) return { refunded: amount, refund: sent.hash, as: canTake ? "payment" : "claimable balance", reason: why };
   const refill = await refillHot(amount, `${memo}:refund`, `Titian refill after refunding cash-out ${memo}: ${why}`.slice(0, 200));
   return { refunded: amount, refund: sent.hash, as: canTake ? "payment" : "claimable balance", reason: why, refill };
 }
@@ -201,8 +252,12 @@ export function checkGaianTx(tx: Transaction, anchor: string, max: number) {
 }
 
 async function payOut(p: Pending, memo: string, hash: string) {
-  const received = await paidIn(p, hash);
-  const deposit = await credited(hash);
+  // the ledger is read again here: a hash from the caller proves nothing by itself
+  const escrow = p.order === undefined ? null : await escrowPayment(p.order);
+  if (p.order !== undefined && !escrow) throw new Error(`order #${p.order} has not released its USDC to this QR`);
+  const received = escrow ? { amount: escrow.amount.toFixed(7), via: `escrow order #${p.order}` } : await paidIn(p, hash);
+  const deposit = escrow ? { status: "released by the escrow to the anchor's payout account" } as { id?: string; status: string } : await credited(hash);
+  if (escrow) hash = escrow.hash;
   const base = { memo, account: p.account, received: received.amount, via: received.via, deposit: { id: deposit.id, status: deposit.status }, deposited: hash };
   const finish = async (out: object) => {
     await kv([["SET", `${key(memo)}:done`, JSON.stringify(out), "EX", String(30 * 86400)], ["LPUSH", `titian:cashouts:${p.account}`, memo], ["LTRIM", `titian:cashouts:${p.account}`, "0", "49"]]);
@@ -212,22 +267,29 @@ async function payOut(p: Pending, memo: string, hash: string) {
   // The hot account pays Gaian: the order's own XDR, memo included, signed by the anchor.
   const kp = anchorKeypair();
   let o: Awaited<ReturnType<typeof orderQr>>, sent: { hash: string };
-  try {
+  // a settle that died after paying resumes from here; one that died while paying is never paid twice
+  const before = (await kv([["GET", `${key(memo)}:paying`]]))?.[0];
+  if (before === "1") throw new Error("a payout for this memo was interrupted while it was being sent: the operator checks the ledger before anything else moves");
+  if (typeof before === "string") ({ o, sent } = JSON.parse(before));
+  else try {
+    if (Number(received.amount) < Number(p.usdc)) throw new Error(`only ${received.amount} of ${p.usdc} USDC was released`);
     o = await orderQr(kp.publicKey(), p.qr, p.amount, p.country);
     const tx = TransactionBuilder.fromXDR(o.xdr, PASSPHRASE) as Transaction;
     checkGaianTx(tx, kp.publicKey(), Number(received.amount));
     tx.sign(kp);
+    await kv([["SET", `${key(memo)}:paying`, "1", "EX", String(30 * 86400)]]);
     sent = await submitFresh(kp, tx as Transaction);
+    await kv([["SET", `${key(memo)}:paying`, JSON.stringify({ o, sent: { hash: sent.hash } }), "EX", String(30 * 86400)]]);
   } catch (e) {
     // nothing left the hot account: give the user their USDC back
-    return finish({ ...base, status: "refunded", ...(await refund(p, memo, received.amount, `Gaian could not take the order: ${(e as Error).message}`)) });
+    return finish({ ...base, status: "refunded", ...(await refund(p, memo, received.amount, `the QR could not be paid: ${(e as Error).message}`)) });
   }
   const gaian = await settleQr(o.orderId, sent.hash);
   if (gaian.statusLabel === "failed" || gaian.statusLabel === "refunded") {
     // Gaian sends a failed order's USDC back to the anchor; the anchor refunds the user now
     return finish({ ...base, status: "refunded", payment: sent.hash, orderId: o.orderId, gaian, ...(await refund(p, memo, received.amount, `Gaian reported the payout ${gaian.statusLabel}`)) });
   }
-  const refill = await refillHot(o.usdc, memo, `Titian refill for cash-out ${memo} (Gaian order ${o.orderId})`);
+  const refill = escrow ? undefined : await refillHot(o.usdc, memo, `Titian refill for cash-out ${memo} (Gaian order ${o.orderId})`);
   return finish({ ...base, status: gaian.statusLabel === "completed" ? "paid" : "processing", payment: sent.hash, orderId: o.orderId, usdc: o.usdc, fiat: o.fiat, fiatCurrency: o.fiatCurrency, gaian, refill });
 }
 
@@ -355,6 +417,7 @@ export async function depositWithMemo(memo: string): Promise<string | null> {
   const raw = (await kv([["GET", key(memo)]]))?.[0];
   if (typeof raw !== "string") return null;
   const p = JSON.parse(raw) as Pending;
+  if (p.order !== undefined) return (await escrowPayment(p.order))?.hash ?? null;
   const to = await treasuryAddress();
   const r = await fetch(`${HORIZON_URL}/accounts/${to}/payments?order=desc&limit=100&join=transactions`, { cache: "no-store" });
   type Rec = { transaction_hash: string; from?: string; to?: string; asset_code?: string; asset_issuer?: string; amount?: string; transaction?: { memo?: string; successful?: boolean } };

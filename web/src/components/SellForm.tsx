@@ -13,7 +13,7 @@ const CURRENCIES = ["EUR", "GBP", "BRL", "MXN", "ARS", "CHF", "CAD", "THB"];
 const USDC = new Asset("USDC", USDC_ISSUER);
 
 type Order = { intentId: number; offerId: number; recipient: string; amount: string; fiatDue: string; currency: string; expires: number; disputed: boolean };
-type Mine = { id: number; currency: string; available: number; locked: number; bond: number; price: number; fills: number; avgMin: number | null; lost: number; premiumBps: number | null; paused: boolean; sold: number; expires: number; optimistic: number | null };
+type Mine = { id: number; currency: string; available: number; locked: number; bond: number; price: number; fills: number; avgMin: number | null; lost: number; premiumBps: number | null; paused: boolean; sold: number; expires: number; optimistic: number | null; depositBps: number };
 
 // a test wallet made on /withdraw signs here, in the page, as a real wallet would in its popup
 let testKey: { pub: string; sign: (xdr: string) => string } | null = null;
@@ -227,6 +227,18 @@ export function SellForm({ withdraw: w24 }: { withdraw?: { token: string; txid: 
       text: o.optimistic
         ? `Offer #${o.id} needs a proof again for new orders.`
         : `Offer #${o.id} accepts "I paid" without a proof: you have 6 hours to dispute each one, or it releases to the buyer.`,
+      hash: sent.sendTransactionResponse?.hash,
+    };
+  });
+
+  // ponytail: one fixed 5%; a picker when sellers ask for another size (the contract allows up to 10%)
+  const deposit = (o: Mine) => run(`b${o.id}`, async () => {
+    const c = await walletClient(addr, (x) => sign(x, addr));
+    const sent = await (await c.set_buyer_deposit({ offer_id: BigInt(o.id), bps: o.depositBps ? 0 : 500 })).signAndSend();
+    return {
+      text: o.depositBps
+        ? `Offer #${o.id} asks buyers for no deposit any more.`
+        : `Offer #${o.id} now asks buyers for 5% of each order in USDC. They get it back when they pay or cancel in time; you keep it if they let the order run out.`,
       hash: sent.sendTransactionResponse?.hash,
     };
   });
@@ -453,6 +465,7 @@ export function SellForm({ withdraw: w24 }: { withdraw?: { token: string; txid: 
                   {o.locked ? `, ${o.locked} in orders` : ""}{o.bond ? `, bond ${o.bond}` : ""}{o.sold ? `, ${o.sold} sold` : ""}
                 </span>
                 {o.paused && <span className="tag">paused</span>}
+                {o.depositBps > 0 && <span className="tag">{o.depositBps / 100}% deposit</span>}
                 {o.optimistic && <span className="tag">optimistic {o.optimistic / 3600}h</span>}
               </div>
               {o.expires > 0 && (
@@ -467,6 +480,10 @@ export function SellForm({ withdraw: w24 }: { withdraw?: { token: string; txid: 
                 <button className="btn ghost" style={{ padding: "6px 10px", fontSize: "0.8rem" }} disabled={!!busy} onClick={() => optimistic(o)}
                   title="For rails with no zkTLS provider yet: a buyer's &quot;I paid&quot; releases after 6 hours unless you dispute it">
                   {busy === `o${o.id}` ? "Saving…" : o.optimistic ? "Require a proof again" : "Accept \"I paid\" (6 h to object)"}
+                </button>
+                <button className="btn ghost" style={{ padding: "6px 10px", fontSize: "0.8rem" }} disabled={!!busy} onClick={() => deposit(o)}
+                  title="Stops buyers from locking your USDC for an hour for free. Only buyers who already hold some USDC can order.">
+                  {busy === `b${o.id}` ? "Saving…" : o.depositBps ? "Stop asking for a deposit" : "Ask buyers for a 5% deposit"}
                 </button>
                 <button className="btn ghost" style={{ padding: "6px 10px", fontSize: "0.8rem" }} disabled={!!busy || (o.available === 0 && o.locked > 0)} onClick={() => withdraw(o)}>
                   {busy === `w${o.id}` ? "Withdrawing…" : o.locked === 0 ? "Close, take all back" : "Withdraw free USDC"}

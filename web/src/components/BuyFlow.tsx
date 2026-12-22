@@ -8,13 +8,14 @@ import { EscrowPanel } from "./EscrowPanel";
 import { Steps } from "./Bridge";
 import { useT } from "./Lang";
 import { EXPERT, HORIZON_URL, PASSPHRASE } from "@/lib/config";
-import { CctpRoute, CctpStatus, PayoutRoute } from "./CctpRoute";
+import { CctpRoute, CctpStatus, PayoutRoute, signEntries } from "./CctpRoute";
+import { QrFields, QrPayout, type QrQuote, routeToQr } from "./BankQr";
 import { payQr } from "@/lib/payQr";
 import { useNow } from "@/lib/useNow";
 
 type OfferRow = {
   id: number; seller: string; currency: string; price: number; fair: number | null; provider: string; rail: string; available: number;
-  fills: number; volume: number; min: number; max: number; avgMin: number | null; lost: number; premiumBps: number | null; expires: number; demo?: boolean;
+  fills: number; volume: number; min: number; max: number; avgMin: number | null; lost: number; premiumBps: number | null; depositBps?: number; expires: number; demo?: boolean;
 };
 type Intent = {
   intentId: number; fiatDue: string; currency: string; payee: string; provider: string; rail: string;
@@ -99,7 +100,7 @@ export function BuyFlow({
   const [amount, setAmount] = useState(presetAmount ?? "10");
   const [account, setAccount] = useState(fixedAccount ?? "");
   const [session, setSession] = useState(token ?? "");
-  const [limit, setLimit] = useState<number | null>(null);
+  const [limits, setLimits] = useState<Record<string, number> | null>(null);
   const [intent, setIntent] = useState<Intent | null>(null);
   const [step, setStep] = useState(0); // 0 choose, 1 pay, 3 dispute, 4 done
   const [busy, setBusy] = useState<false | "reserve" | "prove" | "dispute" | "claim">(false);
@@ -119,6 +120,10 @@ export function BuyFlow({
   const [sources, setSources] = useState<Record<string, number | null>>({});
   const [refused, setRefused] = useState<Record<string, string | null>>({});
   const [cctp, setCctp] = useState<number | null>(null); // CCTP destination chain chosen for this order
+  // bank -> QR: the released USDC pays a local QR code
+  const [toQr, setToQr] = useState(false);
+  const [qrQuote, setQrQuote] = useState<QrQuote | null>(null);
+  const [qrMemo, setQrMemo] = useState(""); // set once this order is routed to the QR
   const [muxTo, setMuxTo] = useState(""); // an exchange deposit (M…) this order pays instead
 
   // inside the embeddable widget (/embed in a host page's iframe): tell the host the order settled.
@@ -144,15 +149,17 @@ export function BuyFlow({
   }, [presetOffer, atStart]);
   useEffect(() => {
     if (!account) return;
-    fetch(`/api/account?a=${account}`).then((r) => r.json()).then((j) => setLimit(j.limit ?? null)).catch(() => {});
+    fetch(`/api/account?a=${account}`).then((r) => r.json()).then((j) => setLimits(j.limits ?? null)).catch(() => {});
   }, [account, step]);
 
   const inCur = useMemo(() => (offers ?? []).filter((o) => o.currency === currency).sort((a, b) => a.price - b.price), [offers, currency]);
   const want = Number(amount) || 0;
   // the cheapest seller who can fill the order, unless the buyer picked one
-  const best = inCur.find((o) => fits(o, want)) ?? inCur[0];
+  // (one that asks for a deposit only if nobody else can: most buyers hold no USDC yet)
+  const best = inCur.find((o) => fits(o, want) && !o.depositBps) ?? inCur.find((o) => fits(o, want)) ?? inCur[0];
   const offer = inCur.find((o) => o.id === offerId) ?? best;
   const currencies = useMemo(() => [...new Set((offers ?? []).map((o) => o.currency))], [offers]);
+  const limit = limits?.[offer?.provider ?? "demo"] ?? null; // each rail counts its own history
   const fiat = offer && want > 0 ? Math.ceil(want * offer.price * 100) / 100 : 0;
   const net = want * (1 - feeBps / 10_000);
   const max = Math.floor(Math.min(limit ?? 100, offer?.available ?? 0, offer?.max || Infinity));
@@ -232,18 +239,30 @@ export function BuyFlow({
 
   async function reserve() {
     if (!offer) return;
-    setBusy("reserve"); setErr(""); setCctp(null); setMuxTo("");
+    setBusy("reserve"); setErr(""); setCctp(null); setMuxTo(""); setQrMemo("");
     try {
       const onward = remit ? { currency: payoutCur, payee: payoutTo } : undefined;
-      const i = await post<Intent>("/api/reserve", { token: session, offerId: offer.id, amount, onward });
+      const order = { token: session, offerId: offer.id, amount, onward };
+      let i = await post<Intent & { needsDeposit?: { auth: string[]; validUntil: number } }>("/api/reserve", order);
+      // this seller asks for a deposit: the buyer signs the reservation, which moves it into the escrow
+      if (i.needsDeposit) i = await post<Intent>("/api/reserve", { ...order, deposit: await signEntries(i.needsDeposit.auth, i.needsDeposit.validUntil, account, testSecret || undefined) });
       setIntent(i);
       setStep(i.disputed ? 3 : 1);
+      if (toQr && qrQuote) await payTheQr(i.intentId, qrQuote.memo);
     } catch (e) {
       const m = (e as Error).message;
       setNeedsTrust(/trustline/.test(m));
       setErr(m);
     }
     setBusy(false);
+  }
+
+  /** The buyer signs where the escrow pays; until that lands the order still pays their own wallet. */
+  async function payTheQr(intentId: number, memo: string) {
+    try {
+      await routeToQr({ session, account, testSecret: testSecret || undefined, intentId, memo });
+      setQrMemo(memo);
+    } catch (e) { setErr(`Not routed to the QR yet, so this order pays your wallet: ${(e as Error).message}`); }
   }
 
   function watchUntilSettled(id: number) {
@@ -253,11 +272,12 @@ export function BuyFlow({
     }, 4000);
   }
 
-  async function proveDemo() {
+  async function proveDemo(share?: number) {
     if (!intent) return;
     setBusy("prove"); setErr("");
     try {
-      const r = await post<{ hash: string; claim: { context: string } }>("/api/prove-demo", { intentId: intent.intentId });
+      const r = await post<{ hash: string; claim: { context: string } }>("/api/prove-demo", { intentId: intent.intentId, share });
+      if (share) setIntent({ ...intent, fiatDue: (Number(intent.fiatDue) * share).toFixed(2), amount: String(Number(intent.amount) * share), fee: String(Number(intent.fee) * share) });
       setResult({ hash: r.hash, context: r.claim.context });
       setStep(4);
     } catch (e) { setErr((e as Error).message); }
@@ -333,7 +353,7 @@ export function BuyFlow({
           </div>
           <Amount value={shownUsdc} unit="USDC" />
           <div className="delta">
-            {step === 4 ? (intent?.onward ? `Now a ${intent.onward} cash-out offer` : cctp != null ? `On its way to ${cctp === 26 ? "Arc" : "Base"} through Circle CCTP` : muxTo ? `Paid to ${muxTo.slice(0, 6)}…${muxTo.slice(-4)}` : t("Released to your wallet")) : offer ? `${offer.price.toFixed(4)} ${offer.currency} per USDC, ${delta >= 0 ? "+" : ""}${delta.toFixed(1)}% vs oracle` : t("Loading sellers…")}
+            {step === 4 ? (intent?.onward ? `Now a ${intent.onward} cash-out offer` : cctp != null ? `On its way to ${cctp === 26 ? "Arc" : "Base"} through Circle CCTP` : qrMemo ? t("Paying your QR code") : muxTo ? `Paid to ${muxTo.slice(0, 6)}…${muxTo.slice(-4)}` : t("Released to your wallet")) : offer ? `${offer.price.toFixed(4)} ${offer.currency} per USDC, ${delta >= 0 ? "+" : ""}${delta.toFixed(1)}% vs oracle` : t("Loading sellers…")}
           </div>
         </div>
         <Steps step={step === 3 ? 2 : step} />
@@ -360,8 +380,9 @@ export function BuyFlow({
               </div>
 
               <div className="mode" role="group" aria-label="Who receives">
-                <button type="button" aria-pressed={!remit} onClick={() => setRemit(false)}>{t("USDC to my wallet")}</button>
-                <button type="button" aria-pressed={remit} onClick={() => setRemit(true)}>{t("Send to someone's bank")}</button>
+                <button type="button" aria-pressed={!remit && !toQr} onClick={() => { setRemit(false); setToQr(false); }}>{t("USDC to my wallet")}</button>
+                <button type="button" aria-pressed={remit} onClick={() => { setRemit(true); setToQr(false); }}>{t("Send to someone's bank")}</button>
+                {!token && <button type="button" style={{ gridColumn: "1 / -1" }} aria-pressed={toQr} onClick={() => { setToQr(true); setRemit(false); }}>{t("Pay a QR code (PIX, QRIS, VietQR…)")}</button>}
               </div>
 
               {currencies.length > 1 && (
@@ -399,6 +420,7 @@ export function BuyFlow({
                         {o.fills + o.lost > 0 ? `, ${Math.round((100 * o.fills) / (o.fills + o.lost))}% completed` : ""}
                         {o.avgMin !== null ? `, releases in ~${Math.max(1, o.avgMin)} min` : ""}
                         {o.lost ? `, ${o.lost} dispute${o.lost === 1 ? "" : "s"} lost` : ""}
+                        {o.depositBps ? `, asks a refundable ${o.depositBps / 100}% deposit in USDC` : ""}
                         {o.min > 1 || o.max ? `, orders ${o.min}–${o.max || "any"} USDC` : ""}
                       </span>
                     </span>
@@ -450,6 +472,14 @@ export function BuyFlow({
                 </div>
               )}
 
+              {toQr && (
+                <QrFields session={session} quote={qrQuote} onQuote={(q) => {
+                  setQrQuote(q);
+                  // enough that what is left after the fee covers the QR
+                  if (q) setAmount(String(Math.max(1, offer?.min ?? 1, Math.ceil((Number(q.usdc) / (1 - feeBps / 10_000)) * 100 + 1e-6) / 100)));
+                }} />
+              )}
+
               {!fixedAccount && !session && (
                 <>
                   <p className="sub mt">{t("Sign in so the USDC can only go to an account you control.")}</p>
@@ -472,8 +502,8 @@ export function BuyFlow({
                 </button>
               )}
 
-              <button className="btn light wide mt" disabled={!!busy || making || !offer || !account || !session || want <= 0 || (remit && (!payoutCur || payoutTo.trim().length < 3))} onClick={reserve}>
-                {busy === "reserve" ? t("Reserving on-chain…") : t(remit ? "Reserve {n} USDC to send" : "Reserve {n} USDC", { n: want || 0 })}
+              <button className="btn light wide mt" disabled={!!busy || making || !offer || !account || !session || want <= 0 || (remit && (!payoutCur || payoutTo.trim().length < 3)) || (toQr && (!qrQuote || !account.startsWith("G")))} onClick={reserve}>
+                {busy === "reserve" ? t("Reserving on-chain…") : t(toQr ? "Reserve {n} USDC for the QR" : remit ? "Reserve {n} USDC to send" : "Reserve {n} USDC", { n: want || 0 })}
               </button>
               <p className="note">
                 {(feeBps / 100).toFixed(2)}% fee, taken in USDC. The price is checked against the Reflector oracle when you reserve.
@@ -507,7 +537,11 @@ export function BuyFlow({
                 </dl>
                 {intent.payee && <PayQr currency={intent.currency} payee={intent.payee} amount={intent.fiatDue} order={intent.intentId} />}
               </div>
-              {step === 1 && session && !intent.onward && (
+              {step === 1 && qrMemo && <p className="okmsg">{t("When this order settles, the USDC pays your QR: {n} {c}.", { n: qrQuote?.fiat ?? "", c: qrQuote?.fiatCurrency ?? "" })}</p>}
+              {step === 1 && toQr && !qrMemo && !busy && qrQuote && (
+                <button type="button" className="btn ghost wide" onClick={() => { setErr(""); payTheQr(intent.intentId, qrQuote.memo); }}>{t("Sign again: have this order pay the QR")}</button>
+              )}
+              {step === 1 && session && !intent.onward && !toQr && (
                 <>
                   {!muxTo && <CctpRoute intentId={intent.intentId} token={session} account={account} testSecret={testSecret || undefined} onRouted={setCctp} />}
                   {cctp == null && <PayoutRoute intentId={intent.intentId} token={session} account={account} testSecret={testSecret || undefined} onRouted={setMuxTo} />}
@@ -531,12 +565,17 @@ export function BuyFlow({
               )}
               {isDemo ? (
                 <>
-                  <button className="btn light wide" disabled={!!busy} onClick={proveDemo}>
+                  <button className="btn light wide" disabled={!!busy} onClick={() => proveDemo()}>
                     {busy === "prove" ? t("Verifying the proof on Stellar…") : t("Send {a} {c} and prove it", { a: intent.fiatDue, c: intent.currency })}
                   </button>
                   <p className="note">
                     On testnet the bank is simulated: a test attestor signs the transfer record in the format Reclaim attestors use, and the contract verifies it the same way.
                   </p>
+                  {step === 1 && !qrMemo && (
+                    <button type="button" className="linkish" disabled={!!busy} onClick={() => proveDemo(0.75)}>
+                      {t("Send only 75% by mistake: see what the contract releases")}
+                    </button>
+                  )}
                   {step === 1 && session && <TamperPanel intentId={intent.intentId} token={session} />}
                 </>
               ) : (intent.provider ?? offer?.provider) === "paypal" ? (
@@ -597,7 +636,7 @@ export function BuyFlow({
                   pays your recipient. <a href={`/r/${intent.intentId}`}>{t("Track it")}</a>, and share that link with your recipient. Checked on-chain:
                 </p>
               ) : (
-                <p className="sub">{cctp != null ? "The escrow burned your USDC through Circle CCTP for the chain you chose" : muxTo ? "The escrow paid your USDC to the exchange deposit you named" : "The escrow released your USDC"}{usdc(intent.fee) > 0 ? ` (fee ${usdc(intent.fee)} USDC)` : ""}. Checked on-chain:</p>
+                <p className="sub">{cctp != null ? "The escrow burned your USDC through Circle CCTP for the chain you chose" : qrMemo ? "The escrow released the USDC for your QR code" : muxTo ? "The escrow paid your USDC to the exchange deposit you named" : "The escrow released your USDC"}{usdc(intent.fee) > 0 ? ` (fee ${usdc(intent.fee)} USDC)` : ""}. Checked on-chain:</p>
               )}
               <ul className="checks">
                 <li>the transfer record is signed by an attestor this offer trusts</li>
@@ -612,7 +651,8 @@ export function BuyFlow({
                 </p>
               )}
               {result?.hash && cctp != null && <CctpStatus hash={result.hash} domain={cctp} />}
-              {!intent.onward && (
+              {qrMemo && <QrPayout session={session} memo={qrMemo} />}
+              {!intent.onward && !qrMemo && (
                 <p className="mt">
                   <a href="/cashout" className="btn light">{t("Spend it at a shop: pay a PIX or VietQR code")}</a>
                 </p>
@@ -626,7 +666,7 @@ export function BuyFlow({
               {token ? (
                 <p className="note">You can close this window. Your wallet will show the deposit as completed.</p>
               ) : (
-                <button className="btn ghost wide mt" onClick={() => { setStep(0); setIntent(null); setResult(null); }}>{t("Buy more")}</button>
+                <button className="btn ghost wide mt" onClick={() => { setStep(0); setIntent(null); setResult(null); setQrQuote(null); }}>{t("Buy more")}</button>
               )}
             </>
           )}

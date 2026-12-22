@@ -139,11 +139,18 @@ export async function cancel(intentId: number) {
   await (await c.cancel_intent({ intent_id: BigInt(intentId) })).signAndSend();
 }
 
+/** Settles an order on a proof. A buyer who paid at least half, but not all, of what was due gets that
+ *  share (`fulfill_partial`): the transfer cannot be topped up, so the alternative is getting nothing. */
 export async function fulfill(intentId: number, proof: ProofArg) {
   const c = await keyClient(process.env.ANCHOR_SECRET!);
-  const tx = await c.fulfill({ intent_id: BigInt(intentId), p: proof });
-  const sent = await tx.signAndSend();
-  return sent.sendTransactionResponse?.hash;
+  const args = { intent_id: BigInt(intentId), p: proof };
+  const send = async (tx: { signAndSend: () => Promise<{ sendTransactionResponse?: { hash: string } }> }) => (await tx.signAndSend()).sendTransactionResponse?.hash;
+  try {
+    return await send(await c.fulfill(args));
+  } catch (e) {
+    if (!/Error\(Contract, #16\)/.test(String((e as Error)?.message ?? e))) throw e;
+    return await c.fulfill_partial(args).then(send).catch(() => { throw e; });
+  }
 }
 
 /** Contract error code from a failed simulation/submission, as a readable message. */
@@ -163,6 +170,7 @@ export function contractError(e: unknown): string {
     "47": "too few price feeds agree right now (oracle quorum): try again shortly",
     "48": "the price feeds disagree with each other, so trading this currency is paused for now",
     "49": "USDC is off its 1.00 peg on the price feeds, so new orders are paused",
+    "50": "a payment this account was paid out for was reversed: repay that seller to trade again",
   };
   return code ? `contract rejected: ${names[code] ?? `error #${code}`}` : m.slice(0, 300);
 }

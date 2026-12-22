@@ -4,8 +4,12 @@
 import { txRef, verifyJwt } from "@/lib/anchor";
 import { ipOf, fail, json, limited, toStroops } from "@/lib/http";
 import { reportsOf } from "@/lib/med";
+import { Address, Contract, nativeToScVal, xdr } from "@stellar/stellar-sdk";
+import { anchorKeypair } from "@/lib/anchor";
+import { prepareCalls, sendCalls } from "@/lib/authrelay";
+import { CONTRACT_ID } from "@/lib/config";
 import { type OnwardArg, cancel, contractError, hasUsdcTrustline, intentView, openIntent, reserve } from "@/lib/relay";
-import { readClient } from "@/lib/ramp";
+import { buyerDeposits, readClient } from "@/lib/ramp";
 import { sealPayee } from "@/lib/seal";
 
 export async function POST(req: Request) {
@@ -31,23 +35,18 @@ export async function POST(req: Request) {
   const amount = toStroops(b.amount);
   if (!amount || amount < 10_000_000n) return fail("the smallest order is 1 USDC");
   const c = await readClient();
-  const limit = BigInt((await c.buyer_limit({ recipient })).result);
-  if (amount > limit) return fail(`this account can buy up to ${Number(limit) / 1e7} USDC right now: each completed purchase raises the limit`);
-  // Reserving is free, so fresh accounts could lock sellers' USDC for an hour at a time. An
-  // account with no completed purchase yet (limit still the base) gets fewer tries; the contract
-  // adds strikes for orders left to expire (three in a day: a day off).
-  // ponytail: a refundable buyer deposit closes this for good; it needs a contract change (README roadmap)
-  const base = BigInt((await c.config()).result.base_limit);
-  const fresh = limit <= base;
-  // The contract raises a buyer's limit with every settled order, on any rail, and a demo-rail
-  // proof costs nothing. So on a real rail (PayPal can be clawed back) the anchor, which co-signs
-  // every order here, holds the buyer to the base limit: free demo fills buy no credit there.
-  // ponytail: per-rail fill counts in the contract would lift this; a contract change (v1.5)
   const offer = await c.offer({ offer_id: BigInt(Number(b.offerId) || 0) }).then((r) => r.result).catch(() => null);
-  if (offer && String(offer.provider) !== "demo" && amount > base) {
-    return fail(`on the ${String(offer.provider)} rail an account can buy up to ${Number(base) / 1e7} USDC an order until real-rail history counts on its own`);
-  }
-  if (fresh && ((await limited(`new-acct:${recipient}`, 2, 3600)) || (await limited(`new-ip:${ipOf(req)}`, 8, 3600)))) {
+  if (!offer?.provider) return fail("no such offer", 404);
+  // history on one rail raises the limit on that rail only (contract v1.6)
+  const limit = BigInt((await c.rail_limit({ recipient, provider: offer.provider })).result);
+  if (amount > limit) return fail(`this account can buy up to ${Number(limit) / 1e7} USDC on the ${String(offer.provider)} rail right now: each completed purchase there raises it`);
+  // Reserving is free, so fresh accounts could lock sellers' USDC for an hour at a time. An
+  // account with no completed purchase on this rail (limit still the base) gets fewer tries; the
+  // contract adds strikes for orders left to expire (three in a day: a day off), and a seller can
+  // ask buyers for a deposit.
+  const fresh = limit <= BigInt((await c.config()).result.base_limit);
+  const depositBps = (await buyerDeposits([Number(b.offerId)]))[Number(b.offerId)] ?? 0;
+  if (fresh && !depositBps && ((await limited(`new-acct:${recipient}`, 2, 3600)) || (await limited(`new-ip:${ipOf(req)}`, 8, 3600)))) {
     return fail("new accounts can open two orders an hour: finish or cancel the one you have, or wait a little", 429);
   }
   // a seller reported a reversed transfer from this account (Pix MED style, lib/med.ts)
@@ -70,6 +69,28 @@ export async function POST(req: Request) {
     } else {
       const until = new Date(o.expires * 1000).toISOString().slice(11, 16);
       return fail(`this account already has an open order (#${open}) until ${until} UTC: finish it there or wait for it to expire`, 409);
+    }
+  }
+  // the seller asks for a deposit: it leaves the buyer's wallet, so the buyer signs this reservation too.
+  // First call: the authorization to sign. Second call, with it in `deposit`: the order.
+  if (depositBps) {
+    if (onward) return fail("this seller asks for a deposit, which a remittance cannot carry: pick another seller");
+    const usdc = Number((amount * BigInt(depositBps)) / 10_000n) / 1e7;
+    const u = (v: bigint | number, type: "u64" | "i128") => nativeToScVal(BigInt(v), { type });
+    const calls = { deposit: { contract: CONTRACT_ID, fn: "signal_intent", anchorToo: true, op: new Contract(CONTRACT_ID).call("signal_intent",
+      new Address(anchorKeypair().publicKey()).toScVal(), new Address(recipient).toScVal(), u(Number(b.offerId), "u64"), u(amount, "i128"), ref ? nativeToScVal(ref) : xdr.ScVal.scvVoid(), xdr.ScVal.scvVoid()) } };
+    try {
+      if (!Array.isArray(b.deposit)) {
+        const p = await prepareCalls(anchorKeypair().publicKey(), calls);
+        return json({ needsDeposit: { usdc, auth: p.auth.deposit, validUntil: p.validUntil } });
+      }
+      const sent = await sendCalls(anchorKeypair(), recipient, calls, { deposit: b.deposit.map(String) });
+      const id = await openIntent(recipient);
+      if (id === null) throw new Error("the order was not opened");
+      return json({ ...(await intentView(id)), hash: sent.deposit });
+    } catch (e) {
+      const m = contractError(e);
+      return fail(/^contract rejected/.test(m) ? m : `this seller asks for a refundable deposit of ${usdc} USDC, and this wallet could not put it up: ${m.slice(0, 160)}`);
     }
   }
   try {

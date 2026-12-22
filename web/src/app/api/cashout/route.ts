@@ -3,12 +3,19 @@
 //        -> { to, memo, usdc, beneficiary, fiat, fiatCurrency, rate }: send usdc to `to` with `memo`
 //   POST { action: "settle", memo, hash? } -> deposit, Gaian payment and treasury refill (or refund);
 //        without hash the anchor looks for the memo on the ledger (a phone wallet paid a SEP-7 QR): 202 until it lands
+//   POST { action: "route", step: "prepare" | "send", memo, intentId, payout? }: bank -> QR. The buyer signs
+//        set_payout, so the escrow pays the anchor's payout account under this order's muxed id; "settle" then
+//        finds that release instead of a deposit
 //   GET  ?memo=tq-…    -> that cash-out, with its refill's live Fystack status
 //   GET  ?account=G…   -> that account's last cash-outs (its own SEP-10 session only)
-import { verifySession } from "@/lib/anchor";
+import { Address, Contract, nativeToScVal } from "@stellar/stellar-sdk";
+import { anchorKeypair, verifySession } from "@/lib/anchor";
+import { prepareCalls, sendCalls } from "@/lib/authrelay";
+import { CONTRACT_ID } from "@/lib/config";
 import { MARKETS, marketOf } from "@/lib/gaian";
 import { fail, ipOf, json } from "@/lib/http";
-import { cashoutLimited, cashoutStatus, cashoutsOf, depositWithMemo, quoteCashout, settleCashout, treasuryReady } from "@/lib/treasury";
+import { contractError, intentView } from "@/lib/relay";
+import { bindOrder, cashoutLimited, cashoutStatus, cashoutsOf, depositWithMemo, orderAddress, quoteCashout, settleCashout, treasuryReady } from "@/lib/treasury";
 
 export const maxDuration = 120;
 
@@ -39,6 +46,7 @@ export async function POST(req: Request) {
     }
     const s = verifySession(req);
     if (!s) return fail("sign in with SEP-10 first", 401);
+    if (b.action === "route") return await route(s.sub, b);
     const busy = await cashoutLimited(s.sub, ipOf(req));
     if (busy) return fail(busy, 429);
     const country = marketOf(b.country), m = MARKETS[country];
@@ -48,5 +56,26 @@ export async function POST(req: Request) {
     return json(await quoteCashout(s.sub, qr, amount, country));
   } catch (e) {
     return fail((e as Error).message, 502);
+  }
+}
+
+async function route(buyer: string, b: Record<string, unknown>) {
+  if (!/^tq-[0-9a-f]{12}$/.test(String(b.memo)) || !/^\d+$/.test(String(b.intentId ?? ""))) return fail("a tq- memo and an order number are required");
+  try {
+    const i = await intentView(Number(b.intentId));
+    if (i.recipient !== buyer) return fail("this is not your order", 403);
+    if (i.onward) return fail("a remittance order pays out to a bank: it cannot also pay a QR");
+    const to = orderAddress(i.intentId);
+    const calls = { payout: { contract: CONTRACT_ID, fn: "set_payout", op: new Contract(CONTRACT_ID).call("set_payout", nativeToScVal(BigInt(i.intentId), { type: "u64" }), new Address(to).toScVal()) } };
+    if (b.step === "prepare") {
+      const p = await prepareCalls(anchorKeypair().publicKey(), calls);
+      return json({ payout: p.auth.payout, validUntil: p.validUntil });
+    }
+    if (b.step !== "send") return fail("step must be prepare or send");
+    // bound first: USDC must never be routed here without a QR to pay (or refund) it against
+    await bindOrder(String(b.memo), i.intentId, buyer, (Number(i.amount) - Number(i.fee)) / 1e7);
+    return json({ ...(await sendCalls(anchorKeypair(), buyer, calls, { payout: Array.isArray(b.payout) ? b.payout.map(String) : [] })), to });
+  } catch (e) {
+    return fail(contractError(e));
   }
 }

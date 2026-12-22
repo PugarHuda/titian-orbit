@@ -9,7 +9,7 @@ import { EXPERT, PASSPHRASE } from "@/lib/config";
 const CHAINS = [{ domain: 6, name: "Base Sepolia", tx: "https://sepolia.basescan.org/tx/" }, { domain: 26, name: "Arc Testnet", tx: "https://testnet.arcscan.app/tx/" }];
 
 /** Signs each authorization entry with the test wallet's key or the connected wallet. */
-async function signEntries(list: string[], validUntil: number, account: string, testSecret?: string) {
+export async function signEntries(list: string[], validUntil: number, account: string, testSecret?: string) {
   const { Keypair, authorizeEntry, xdr } = await import("@stellar/stellar-sdk");
   const { signAuthWith } = await import("@/lib/wallet");
   const { isContract, signWithPasskey } = await import("@/lib/smartwallet");

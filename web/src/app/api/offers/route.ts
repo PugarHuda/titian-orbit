@@ -3,7 +3,7 @@ import { demoSellerKey } from "@/lib/escrow";
 import { RAILS } from "@/lib/config";
 import { json } from "@/lib/http";
 import { connection } from "next/server";
-import { listOffers, readClient } from "@/lib/ramp";
+import { buyerDeposits, listOffers, readClient } from "@/lib/ramp";
 import { contractError } from "@/lib/relay";
 
 
@@ -40,6 +40,7 @@ export async function GET(req: Request) {
   const optimistic = Object.fromEntries(
     await Promise.all(offers.map(async (o) => [o.id, (await c.optimistic_window({ offer_id: BigInt(o.id) })).result ?? null])),
   );
+  const deposits = await buyerDeposits(offers.map((o) => o.id));
   return json({
     feeBps: Number(cfg.fee_bps),
     bondBps: Number(cfg.bond_bps),
@@ -66,6 +67,8 @@ export async function GET(req: Request) {
       gated: !!o.gate,
       premiumBps: o.premium_bps ?? null,
       paused: o.paused,
+      // refundable deposit this seller asks buyers for while an order is open
+      depositBps: deposits[o.id] ?? 0,
       sold: Number(o.sold) / 1e7,
       expires: Number(o.expires),
       // seconds the seller gives themselves to object to an unproven "I paid"; null = proof only

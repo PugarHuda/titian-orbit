@@ -34,23 +34,21 @@ async function classic(secret, ops) {
 }
 
 const admin = await client(env.ADMIN_SECRET);
-await (
-  await admin.set_provider({
-    name: "demo",
-    spec: {
-      provider_hash: b(env.DEMO_PROVIDER_HASH),
-      attestors: [hex(env.DEMO_ATTESTOR_ADDR)],
-      amount_key: b("amount"),
-      recipient_key: b("recipient"),
-      payment_id_key: b("paymentId"),
-      currency_key: b("currency"),
-      time_key: b("timestamp"),
-      fiat_decimals: 2,
-      threshold: 1,
-    },
-  })
-).signAndSend();
-console.log("demo rail registered");
+const demo = {
+  provider_hash: b(env.DEMO_PROVIDER_HASH),
+  attestors: [hex(env.DEMO_ATTESTOR_ADDR)],
+  amount_key: b("amount"),
+  recipient_key: b("recipient"),
+  payment_id_key: b("paymentId"),
+  currency_key: b("currency"),
+  time_key: b("timestamp"),
+  fiat_decimals: 2,
+  threshold: 1,
+};
+await (await admin.set_provider({ name: "demo", spec: demo })).signAndSend();
+// how the demo bank says a transfer was clawed back (contract v1.6, `prove_reversal`)
+await (await admin.set_reversal({ name: "demo", spec: { ...demo, provider_hash: b(`${env.DEMO_PROVIDER_HASH}-reversal`) } })).signAndSend();
+console.log("demo rail registered, with its reversal recipe");
 
 // PayPal (sandbox): real payments, proven by Reclaim's public attestor (scripts/paypal.ts).
 // The hash pins the recipe; `node scripts/paypal.ts hash` recomputes it.
@@ -70,7 +68,9 @@ await (
     },
   })
 ).signAndSend();
-console.log("paypal rail registered (Reclaim attestor 0x2448…9072)");
+// PayPal payments can be clawed back: half of a buyer's limit
+await (await admin.set_rail_risk({ name: "paypal", limit_bps: 5_000 })).signAndSend();
+console.log("paypal rail registered (Reclaim attestor 0x2448…9072), half limits");
 
 // dispute panel: 2 of 3 (admin + two arbiter keys), 5% seller bond, 0.25% fee
 const pk = (s) => Keypair.fromSecret(s).publicKey();

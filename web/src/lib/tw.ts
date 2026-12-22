@@ -108,3 +108,34 @@ export const disputeEscrow = (contractId: string, anchor: Keypair) =>
 /** The dispute resolver sends what the escrow holds to one side. */
 export const resolveEscrow = (contractId: string, resolver: Keypair, to: string, amount: number) =>
   run("/escrow/single-release/resolve-dispute", { contractId, disputeResolver: resolver.publicKey(), distributions: [{ address: to, amount }] }, resolver);
+
+// ---- multi-release: one large order in tranches, each with its own bank transfer and proof ----
+
+type Tranche = { usdc: number; terms: string };
+/** Deploys and funds a multi-release escrow whose tranches all pay the same buyer. */
+export async function openMilestones(o: { seller: string; sellerKey: Keypair; anchor: string; arbiter: string; buyer: string; title: string; tranches: Tranche[] }) {
+  const deployed = await run("/deployer/multi-release", {
+    signer: o.seller,
+    engagementId: engagementOf(o.seller),
+    title: o.title,
+    description: `${o.tranches.length} tranches, each released once its bank transfer is proven on Titian`,
+    roles: { approver: o.anchor, serviceProvider: o.anchor, platformAddress: o.anchor, releaseSigner: o.anchor, disputeResolver: o.arbiter },
+    platformFee: 0.25,
+    milestones: o.tranches.map((t) => ({ description: t.terms, amount: t.usdc, receiver: o.buyer })),
+    trustline: { symbol: "USDC", address: USDC_ISSUER },
+  }, o.sellerKey);
+  if (!deployed.contractId) throw new Error("Trustless Work did not return the escrow contract id");
+  const funded = await run("/escrow/multi-release/fund-escrow", fundPayload(deployed.contractId, o.seller, o.tranches.reduce((n, t) => n + t.usdc, 0)), o.sellerKey);
+  return { contractId: deployed.contractId, deployTx: deployed.hash, fundTx: funded.hash };
+}
+
+export async function releaseMilestone(contractId: string, index: number, anchor: Keypair, evidence: string) {
+  const a = anchor.publicKey(), milestoneIndex = String(index);
+  const done = await run("/escrow/multi-release/change-milestone-status", { contractId, milestoneIndex, newEvidence: evidence, newStatus: "Completed", serviceProvider: a }, anchor);
+  const ok = await run("/escrow/multi-release/approve-milestone", { contractId, milestoneIndex, approver: a }, anchor);
+  const rel = await run("/escrow/multi-release/release-milestone-funds", { contractId, milestoneIndex, releaseSigner: a }, anchor);
+  return { statusTx: done.hash, approveTx: ok.hash, releaseTx: rel.hash };
+}
+
+export const disputeMilestone = (contractId: string, index: number, anchor: Keypair) =>
+  run("/escrow/multi-release/dispute-milestone", { contractId, milestoneIndex: String(index), signer: anchor.publicKey() }, anchor);
