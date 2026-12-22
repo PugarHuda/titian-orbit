@@ -3,7 +3,9 @@
 // The buyer never pays fees; the anchor key relays.
 import { txRef, verifyJwt } from "@/lib/anchor";
 import { ipOf, fail, json, limited, toStroops } from "@/lib/http";
+import { topUpEur } from "@/lib/liquidity";
 import { reportsOf } from "@/lib/med";
+import { after } from "next/server";
 import { Address, Contract, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { anchorKeypair } from "@/lib/anchor";
 import { prepareCalls, sendCalls } from "@/lib/authrelay";
@@ -96,6 +98,8 @@ export async function POST(req: Request) {
   }
   try {
     const { intentId, hash } = await reserve(recipient, Number(b.offerId), amount, ref, onward);
+    // the demo seller restocks as it sells, so a busy hour does not leave the next visitor without a seller
+    if (offer.provider === "demo" && offer.currency === "EUR") after(() => topUpEur().catch((e) => console.error("liquidity", e)));
     return json({ ...(await intentView(intentId)), hash });
   } catch (e) {
     return fail(contractError(e));

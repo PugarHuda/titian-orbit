@@ -9,7 +9,7 @@ import { kv } from "./http";
 import { keyClient, listOffers, submitFresh } from "./ramp";
 import { sealPayee } from "./seal";
 
-const LOW = Number(process.env.EUR_LOW ?? 40), SIZE = 150;
+const LOW = Number(process.env.EUR_LOW ?? 80), SIZE = 150;
 const USDC = new Asset("USDC", USDC_ISSUER);
 const PAYEE = "DE89-3704-0044-0532-0130-00";
 

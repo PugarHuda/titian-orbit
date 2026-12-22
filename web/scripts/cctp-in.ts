@@ -53,8 +53,8 @@ if (QR) {
   const c = TransactionBuilder.fromXDR((await (await fetch(`${auth}?account=${kp.publicKey()}`)).json()).transaction, Networks.TESTNET);
   c.sign(kp);
   jwt = (await (await fetch(auth, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ transaction: c.toXDR() }) })).json()).token;
-  // 20 BRL: within the 5 USDC step 1 bought
-  quote = await cashout({ action: "quote", country: "BR", amount: 20, via: "cctp" });
+  // 18 BRL: within the 5 USDC step 1 bought, with room for the rate and Circle's fee to move
+  quote = await cashout({ action: "quote", country: "BR", amount: 18, via: "cctp" });
   console.log(`QR quote: ${quote!.usdc} USDC to ${quote!.to}`);
 }
 

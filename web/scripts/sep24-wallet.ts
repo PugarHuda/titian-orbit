@@ -32,8 +32,11 @@ const status = async () => (await (await fetch(`${T24}/transaction?id=${inter.id
 console.log("status:", (await status()).status);
 
 const token = new URL(inter.url).searchParams.get("token");
-const offers = (await (await fetch(`${base}/api/offers`)).json()).offers;
-const res = await (await fetch(`${base}/api/reserve`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, offerId: offers[0].id, amount: "12" }) })).json();
+const offers: { id: number; provider: string; available: number; min: number; max: number }[] = (await (await fetch(`${base}/api/offers`)).json()).offers;
+const offer = offers.find((o) => o.provider === "demo" && o.available >= 12 && o.min <= 12 && (!o.max || o.max >= 12));
+if (!offer) throw new Error("no demo seller can fill 12 USDC");
+const res = await (await fetch(`${base}/api/reserve`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token, offerId: offer.id, amount: "12" }) })).json();
+if (res.error) throw new Error(`reserve: ${res.error}`);
 console.log(`reserved intent ${res.intentId}: pay ${res.fiatDue} ${res.currency}`);
 console.log("status:", (await status()).status);
 const pr = await (await fetch(`${base}/api/prove-demo`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ intentId: res.intentId }) })).json();
