@@ -56,7 +56,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                 <a href={`${EXPERT}/contract/${CONTRACT_ID}`} target="_blank" rel="noreferrer">
                   {CONTRACT_ID.slice(0, 6)}…{CONTRACT_ID.slice(-4)}
                 </a>
-                . Prices checked against the Reflector oracle.
+                . Prices checked against the Reflector oracle.{" "}
+                <Link href="/feedback" suppressHydrationWarning data-i18n="">Tell us what went wrong</Link>
               </p>
             </div>
             <p className="display">A footbridge between your bank and Stellar</p>

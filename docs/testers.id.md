@@ -17,6 +17,8 @@ Buka https://titian-orbit.vercel.app, kalau bisa di HP. Bahasanya mengikuti brow
 
 ## Yang dikirim balik
 
+Jawab empat pertanyaan singkat di https://titian-orbit.vercel.app/feedback (disimpan tanpa nama atau alamatmu), atau kirim tabel ini:
+
 | Pertanyaan | Jawabanmu |
 |---|---|
 | HP atau komputer, dan browser apa? | |

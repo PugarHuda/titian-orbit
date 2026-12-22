@@ -17,6 +17,8 @@ Open https://titian-orbit.vercel.app on your phone if you can.
 
 ## What to send back
 
+Answer four short questions at https://titian-orbit.vercel.app/feedback (saved without your name or address), or send us this table:
+
 | Question | Your answer |
 |---|---|
 | Phone or computer, and which browser? | |
