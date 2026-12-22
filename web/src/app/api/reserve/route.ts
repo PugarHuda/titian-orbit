@@ -2,17 +2,29 @@
 // SEP-24 interactive token (carries the deposit id) or a plain SEP-10 token from the web app.
 // The buyer never pays fees; the anchor key relays.
 import { txRef, verifyJwt } from "@/lib/anchor";
-import { ipOf, fail, json, limited, toStroops } from "@/lib/http";
+import { ipOf, fail, json, kv, limited, toStroops } from "@/lib/http";
 import { topUpEur } from "@/lib/liquidity";
 import { reportsOf } from "@/lib/med";
 import { after } from "next/server";
 import { Address, Contract, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { anchorKeypair } from "@/lib/anchor";
 import { prepareCalls, sendCalls } from "@/lib/authrelay";
-import { CONTRACT_ID } from "@/lib/config";
+import { BOUNTY, CONTRACT_ID } from "@/lib/config";
 import { type OnwardArg, cancel, contractError, hasUsdcTrustline, intentView, openIntent, reserve } from "@/lib/relay";
 import { buyerDeposits, readClient } from "@/lib/ramp";
 import { sealPayee } from "@/lib/seal";
+
+/** The /bounty pot holds five orders. When it is full, the oldest one that has had its ten minutes makes room. */
+async function makeRoom() {
+  for (let n = 0; n < 5; n++) {
+    const id = (await kv([["RPOP", "titian:bounty:orders"]]))?.[0];
+    if (typeof id !== "string") return;
+    const o = await intentView(Number(id)).catch(() => null); // gone: already settled or cancelled
+    if (!o || o.offerId !== BOUNTY.offer) continue;
+    if (o.created > Date.now() / 1000 - 600) return void (await kv([["RPUSH", "titian:bounty:orders", id]]));
+    if (await cancel(o.intentId).then(() => true, () => false)) return;
+  }
+}
 
 export async function POST(req: Request) {
   const b = await req.json();
@@ -96,8 +108,11 @@ export async function POST(req: Request) {
       return fail(/^contract rejected/.test(m) ? m : `this seller asks for a refundable deposit of ${usdc} USDC, and this wallet could not put it up: ${m.slice(0, 160)}`);
     }
   }
+  const bounty = Number(b.offerId) === BOUNTY.offer;
+  if (bounty && offer.available < amount) await makeRoom();
   try {
     const { intentId, hash } = await reserve(recipient, Number(b.offerId), amount, ref, onward);
+    if (bounty) await kv([["LPUSH", "titian:bounty:orders", String(intentId)]]);
     // the demo seller restocks as it sells, so a busy hour does not leave the next visitor without a seller
     if (offer.provider === "demo" && offer.currency === "EUR") after(() => topUpEur().catch((e) => console.error("liquidity", e)));
     return json({ ...(await intentView(intentId)), hash });

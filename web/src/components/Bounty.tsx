@@ -73,7 +73,7 @@ export function Bounty() {
         {!order && <button type="button" className="btn light wide mt" disabled={!!busy} onClick={take}>{busy ? t("Making a wallet and locking {n} USDC for you…", { n: BOUNTY.prize }) : t("Lock {n} USDC for me", { n: BOUNTY.prize })}</button>}
         {order && (
           <>
-            <p className="note">{t("Order #{id} holds {n} USDC for you for an hour. The claim below says you paid {f}. It is false. Edit it any way you like.", { id: order.intentId, n: Number(order.amount) / 1e7, f: `${order.fiatDue} ${order.currency}` })}</p>
+            <p className="note">{t("Order #{id} holds {n} USDC for you for at least ten minutes. The claim below says you paid {f}. It is false. Edit it any way you like.", { id: order.intentId, n: Number(order.amount) / 1e7, f: `${order.fiatDue} ${order.currency}` })}</p>
             <label htmlFor="bounty-claim">{t("Reclaim claim (JSON)")}</label>
             <textarea id="bounty-claim" rows={14} spellCheck={false} style={{ display: "block", width: "100%", boxSizing: "border-box", font: "12px/1.4 ui-monospace, Consolas, monospace" }} value={raw} onChange={(e) => setRaw(e.target.value)} />
             <button type="button" className="btn light wide mt" disabled={!!busy || !!won} onClick={send}>{busy ? t("Asking the contract…") : t("Send it to the contract")}</button>
@@ -96,7 +96,7 @@ export function Bounty() {
           <li>{t("Reclaim's public attestor signs for this rail. Titian does not hold its key, so we could not take this prize either.")}</li>
           <li>{t("You need not use this page: the contract's fulfill call is open to anyone, from any account.")}</li>
           <li>{t("Our own demo bank is not part of the challenge: its attestor is a test key we hold.")}</li>
-          <li>{t("Testnet USDC has no cash value. An order left unpaid expires after an hour and the USDC goes back in the pot.")}</li>
+          <li>{t("Testnet USDC has no cash value. When the pot is empty, the oldest order past ten minutes makes room for the next try.")}</li>
         </ul>
       </section>
     </div>

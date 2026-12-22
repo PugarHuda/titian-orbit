@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { generateKeyPairSync, sign as edSign } from "node:crypto";
 
 const { canonicalFy, canonicalJson, signFy, webhookValid } = await import("../src/lib/fystack.ts");
-const { sign: gaianSign } = await import("../src/lib/gaian.ts");
+const { sign: gaianSign, call, waitOf } = await import("../src/lib/gaian.ts");
 
 const { privateKey, publicKey } = generateKeyPairSync("ed25519");
 const pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
@@ -44,4 +44,16 @@ test("the refill policy in the repo names no real key, and denies the anchor key
   assert.ok(deny, "a DENY rule must block the anchor key from any address but the hot account");
   const allow = p.rules.find((r: { effect: string }) => r.effect === "ALLOW")!;
   assert.match(allow.condition, /withdrawal\.amount <= \d+/); // auto-approval is capped
+});
+
+test("Gaian's rate limit is waited out, any other refusal is not", async (t) => {
+  assert.equal(waitOf("Gaian /api/v2/orders: Too many transactions: at most 4 per 60 seconds. Try again in 12 seconds."), 12);
+  assert.equal(waitOf("Gaian /api/v2/orders: quote expired"), null);
+  Object.assign(process.env, { GAIAN_KEY: "k", GAIAN_SECRET: "s" });
+  const answers = [[429, { message: "Too many transactions. Try again in 0 seconds." }], [200, { data: { orderId: "a" } }], [400, { message: "quote expired" }]] as const;
+  let n = 0;
+  t.mock.method(globalThis, "fetch", async () => { const [status, body] = answers[n++]; return new Response(JSON.stringify(body), { status }); });
+  assert.deepEqual(await call("POST", "/api/v2/orders", { quoteId: "q" }), { orderId: "a" });
+  await assert.rejects(call("POST", "/api/v2/orders", { quoteId: "q" }), /quote expired/);
+  assert.equal(n, 3);
 });

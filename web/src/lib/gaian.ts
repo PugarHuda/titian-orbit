@@ -37,7 +37,25 @@ export const canonical = (data?: Record<string, unknown>) =>
 export const sign = (key: string, secret: string, method: string, path: string, body: string, ts: string) =>
   createHmac("sha256", secret).update(key + method + path + "" + body + ts).digest("base64").replace(/\+/g, "-").replace(/\//g, "_");
 
+/** How long Gaian asks us to wait, in seconds, when it turned a call away for its rate limit; null for any other error. */
+export const waitOf = (message: string) => {
+  const s = Number(/too many .*try again in (\d+) seconds?/i.exec(message)?.[1] ?? NaN);
+  return s <= 60 ? s : null;
+};
+
+/** One Gaian call. A rate-limited one did nothing yet, so it waits as told and goes again, for a minute in all:
+ *  the alternative was refunding a buyer whose QR could be paid twelve seconds later. */
 export async function call<T>(method: "GET" | "POST", path: string, data?: Record<string, unknown>, extra: Record<string, string> = {}): Promise<T> {
+  for (const until = Date.now() + 60_000; ;) {
+    try { return await once<T>(method, path, data, extra); } catch (e) {
+      const s = waitOf((e as Error).message);
+      if (s === null || Date.now() + (s + 1) * 1000 > until) throw e;
+      await new Promise((r) => setTimeout(r, (s + 1) * 1000));
+    }
+  }
+}
+
+async function once<T>(method: "GET" | "POST", path: string, data: Record<string, unknown> | undefined, extra: Record<string, string>): Promise<T> {
   const key = process.env.GAIAN_KEY!, secret = process.env.GAIAN_SECRET!;
   const body = canonical(data);
   const ts = Math.floor(Date.now() / 1000).toString();
