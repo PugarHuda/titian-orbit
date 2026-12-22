@@ -105,7 +105,7 @@ export function CctpStatus({ hash, domain }: { hash: string; domain: number }) {
   );
 }
 
-/** Contract v1.5 `set_payout`: have this order's USDC paid to an exchange deposit (a muxed M… address,
+/** The contract's `set_payout` (since v1.5): have this order's USDC paid to an exchange deposit (a muxed M… address,
  *  which carries the memo id) instead of the buyer's wallet. */
 export function PayoutRoute({ intentId, token, account, testSecret, onRouted }: {
   intentId: number; token: string; account: string; testSecret?: string; onRouted: (to: string) => void;

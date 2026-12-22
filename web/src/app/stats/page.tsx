@@ -137,7 +137,7 @@ export default async function Stats() {
           <p className="sub">
             <span suppressHydrationWarning data-i18n="v13A">Until 2026-12-20 the app ran on contract v1.3.1,</span>{" "}
             <a href={`https://stellar.expert/explorer/testnet/contract/${V13}`}>{V13.slice(0, 6)}…{V13.slice(-4)}</a>: {v.offers} <span suppressHydrationWarning data-i18n="v13Offers">offers,</span> {v.orders} <span suppressHydrationWarning data-i18n="v13Orders">orders,</span>
-            {" "}{v.settled} <span suppressHydrationWarning data-i18n="v13Settled">settled,</span> {v.disputes} <span suppressHydrationWarning data-i18n="v13B">disputes. Its history stays on-chain; the live contract above is v1.4 (sealed juror
+            {" "}{v.settled} <span suppressHydrationWarning data-i18n="v13Settled">settled,</span> {v.disputes} <span suppressHydrationWarning data-i18n="v13B">disputes. Its history stays on-chain; the live contract above is v1.6 (sealed juror
             votes, refundable buyer deposits, mediated splits, post-settlement hooks).</span>
           </p>
         </section>

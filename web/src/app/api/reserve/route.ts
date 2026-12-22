@@ -46,8 +46,9 @@ export async function POST(req: Request) {
   // ask buyers for a deposit.
   const fresh = limit <= BigInt((await c.config()).result.base_limit);
   const depositBps = (await buyerDeposits([Number(b.offerId)]))[Number(b.offerId)] ?? 0;
-  if (fresh && !depositBps && ((await limited(`new-acct:${recipient}`, 2, 3600)) || (await limited(`new-ip:${ipOf(req)}`, 8, 3600)))) {
-    return fail("new accounts can open two orders an hour: finish or cancel the one you have, or wait a little", 429);
+  if (fresh && !depositBps) {
+    if (await limited(`new-acct:${recipient}`, 2, 3600)) return fail("new accounts can open two orders an hour: finish or cancel the one you have, or wait a little", 429);
+    if (await limited(`new-ip:${ipOf(req)}`, 8, 3600)) return fail("new accounts on your internet connection have opened eight orders this hour: try again later, or on another connection", 429);
   }
   // a seller reported a reversed transfer from this account (Pix MED style, lib/med.ts)
   const med = await reportsOf(recipient);

@@ -37,7 +37,7 @@ and the contract was redeployed:
 - **Same, for liquidity griefing: a refundable buyer deposit.** `set_buyer_deposit` lets a seller ask for up to 10% of
   each order, locked while it is open, returned when it ends any other way, and paid to the seller if the buyer lets
   it expire or loses it to the panel. Test: `a_buyer_deposit_is_returned_on_payment_and_forfeited_on_expiry`.
-- **Both are live in the app's contract** (v1.5 since 2026-12-21; first shipped in v1.4). The contract has no upgrade function, by design, so v1.4 is a new
+- **Both are live in the app's contract** (v1.6 since 2026-12-22; first shipped in v1.4). The contract has no upgrade function, by design, so v1.4 is a new
   deployment: first as a test instance,
   [`CCKT5L4Q…`](https://stellar.expert/explorer/testnet/contract/CCKT5L4QIH6ES4JGHNG5MYEG4RMX5DNKCLLDGH3Y2L7WNS6ZPIM73N2V),
   then, on 2026-12-20, as the app's contract (`CAZOT6X7…`, tag `v1.4.0`). Jurors on /disputes now seal a vote (only
@@ -62,3 +62,10 @@ and the contract was redeployed:
 - **Remittances no longer need a live oracle to settle.** A proven payment into a remittance settles even if Reflector
   stalls. Its cash-out offer floats, so it prices itself once the feed returns. Test:
   `a_proven_remittance_settles_even_when_the_oracle_goes_stale`.
+- **New in v1.6, and what each part trusts** ([v16.md](v16.md)): a reversal proof can block a buyer and pay a seller only
+  their own insurance, never escrowed USDC; a partial release needs the buyer's signature and at least half the amount;
+  claims from several attestors must carry identical parameters and context. The fuzz harness plays reversals and partial
+  releases against the same invariants. This code has had our own tests and fuzzing, not an outside review.
+- **QR codes paid from an order or from another chain** trust the anchor for the seconds between the USDC reaching its payout
+  account and the QR being paid, as every cash-out here does. The ledger's muxed id decides which quote a payment belongs
+  to, a lock stops a second payout, and a QR that cannot be paid is refunded to the signed-in account.

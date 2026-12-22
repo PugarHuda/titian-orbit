@@ -14,11 +14,12 @@ below do the same by hand.
 1. https://titian-orbit.vercel.app/buy → **Test wallet** → **Reserve 10 USDC**.
 2. Open **Try to cheat the contract first** and press each attack: the contract names the check that failed.
 3. **Send … and prove it**: the USDC arrives, and the page links the settlement transaction and the signed record.
+   Or start with **Pay a QR code**: the same bank transfer pays a PIX or QRIS code (Gaian's sandbox).
 4. Back on the card, **Large order? Lock it in a Trustless Work escrow**: open one, then **prove it and release**.
 5. `/stats` checks live that the contract holds every USDC it owes; `/disputes` shows the jury and its appeals.
    `/verify` re-checks any Reclaim claim in your browser (hash, signature, and the rail the contract has on record):
    press **Try the real PayPal proof**.
-6. `cargo test` in `contracts/ramp` (56 tests) verifies three real Reclaim proofs. Two of them were made on 2026-12-20
+6. `cargo test` in `contracts/ramp` (62 tests) verifies three real Reclaim proofs. Two of them were made on 2026-12-20
    against Reclaim's public attestor, and one of those is a PayPal payment.
 7. **A real rail, end to end** (on contract v1.5, 2026-12-22): offer #3 sells USDC for PayPal (sandbox) dollars. Order #38
    was paid with a 2.00 USD sandbox payment (`5KA25294KP0000708`). Reclaim's public attestor proved it, the proof
