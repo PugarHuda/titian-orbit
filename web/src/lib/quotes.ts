@@ -18,6 +18,13 @@ export function fits(o: Fit, currency: string, usdc: number) {
   return o.currency === currency && o.available >= want && (usdc === 0 ? o.min_order <= o.available : want >= o.min_order) && (o.max_order === 0n || want <= o.max_order);
 }
 
+type Listed = Fit & { id: number; seller: string; provider: string; gate?: string | null; premium_bps?: number | null; price_e7: bigint };
+/** Two buyers can pick the same offer at once. The one who comes second gets the same seller's next offer on the same terms, or none. */
+export function sameTerms<O extends Listed>(offers: O[], o: Omit<Listed, "id">, id: number, amount: bigint) {
+  const price = (x: Omit<Listed, "id">) => (x.premium_bps == null ? `fixed ${x.price_e7}` : `floating ${x.premium_bps}`);
+  return offers.filter((x) => x.id !== id && x.seller === o.seller && x.provider === o.provider && x.gate === o.gate && price(x) === price(o) && fits(x, o.currency, Number(amount) / 1e7));
+}
+
 export async function bestOffer(currency: string, usdc = 0) {
   const offers = (await listOffers()).filter((o) => fits(o, currency, usdc));
   offers.sort((a, b) => Number(a.price_e7 - b.price_e7));

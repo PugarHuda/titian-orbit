@@ -12,7 +12,8 @@ import { prepareCalls, sendCalls } from "@/lib/authrelay";
 import { BOUNTY, CONTRACT_ID } from "@/lib/config";
 import { keepFunded } from "@/lib/channels";
 import { type OnwardArg, cancel, contractError, hasUsdcTrustline, intentView, openIntent, reserve } from "@/lib/relay";
-import { buyerDeposits, readClient } from "@/lib/ramp";
+import { sameTerms } from "@/lib/quotes";
+import { buyerDeposits, listOffers, readClient } from "@/lib/ramp";
 import { sealPayee } from "@/lib/seal";
 
 /** The /bounty pot holds five orders. When it is full, the oldest one that has had its ten minutes makes room. */
@@ -112,7 +113,13 @@ export async function POST(req: Request) {
   const bounty = Number(b.offerId) === BOUNTY.offer;
   if (bounty && offer.available < amount) await makeRoom();
   try {
-    const { intentId, hash } = await reserve(recipient, Number(b.offerId), amount, ref, onward);
+    const { intentId, hash } = await reserve(recipient, Number(b.offerId), amount, ref, onward).catch(async (e) => {
+      if (bounty || !/not enough liquidity/.test(contractError(e))) throw e;
+      const others = sameTerms(await listOffers(), offer, Number(b.offerId), amount), deposits = await buyerDeposits(others.map((o) => o.id));
+      const next = others.find((o) => !deposits[o.id]);
+      if (!next) throw e;
+      return reserve(recipient, next.id, amount, ref, onward);
+    });
     if (fresh) await noteOrder(intentId, ipOf(req));
     if (bounty) await kv([["LPUSH", `titian:bounty:orders:${CONTRACT_ID}`, String(intentId)]]);
     after(() => keepFunded(anchorKeypair().publicKey(), 4000).catch((e) => console.error("anchor XLM", e)));
