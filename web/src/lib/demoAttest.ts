@@ -4,16 +4,8 @@
 // the `demo` rail; it can never sign for a real payment rail.
 import { createSignDataForClaim } from "@reclaimprotocol/js-sdk";
 import { Wallet, randomBytes, hexlify } from "ethers";
+import { type ProofArg, toProofArg } from "./proof.ts";
 
-export type ProofArg = {
-  provider: Buffer;
-  parameters: Buffer;
-  context: Buffer;
-  owner: Buffer;
-  timestamp_s: number;
-  epoch: number;
-  signatures: Buffer[];
-};
 
 /** Canonical JSON (RFC 8785 subset: sorted keys, no whitespace) for string-only objects. */
 export function canonical(v: unknown): string {
@@ -55,20 +47,4 @@ export async function signDemoClaim(p: {
   };
   const sig = await new Wallet(key).signMessage(createSignDataForClaim({ ...claim, identifier: "" } as never));
   return toProofArg(claim, [sig]);
-}
-
-/** Shapes a Reclaim proof (`claimData` + signatures) into the contract's `Proof` struct. */
-export function toProofArg(
-  c: { provider: string; parameters: string; context: string; owner: string; timestampS: number; epoch: number },
-  signatures: string[],
-): ProofArg {
-  return {
-    provider: Buffer.from(c.provider),
-    parameters: Buffer.from(c.parameters),
-    context: Buffer.from(c.context),
-    owner: Buffer.from(c.owner),
-    timestamp_s: c.timestampS,
-    epoch: c.epoch,
-    signatures: signatures.map((s) => Buffer.from(s.replace(/^0x/, ""), "hex")),
-  };
 }

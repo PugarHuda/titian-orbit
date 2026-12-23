@@ -16,7 +16,7 @@ export default function Judge() {
       </div>
       <JudgeTour />
       <p className="note mt">
-        <span suppressHydrationWarning data-i18n="">Then:</span> <a href="/verify" suppressHydrationWarning data-i18n="">re-check a proof in your browser</a>, <a href="/stats" suppressHydrationWarning data-i18n="">proof of reserves</a>,{" "}
+        <span suppressHydrationWarning data-i18n="">Then:</span> <a href="/verify" suppressHydrationWarning data-i18n="">re-check a proof in your browser</a>, <a href="/rails" suppressHydrationWarning data-i18n="">who you trust on each rail</a>, <a href="/stats" suppressHydrationWarning data-i18n="">proof of reserves</a>,{" "}
         <a href="/disputes" suppressHydrationWarning data-i18n="">the dispute you just opened</a>, <span suppressHydrationWarning data-i18n="judgeAndThe">and the</span>{" "}
         <a href="https://github.com/PugarHuda/titian-orbit/actions/workflows/live.yml" suppressHydrationWarning data-i18n="">anchor test suite run every 6 hours</a>.
       </p>

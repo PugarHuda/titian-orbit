@@ -3,7 +3,7 @@ import { Horizon } from "@stellar/stellar-sdk";
 import { anchorKeypair, ntfyTopic } from "./anchor.ts";
 import { relayClient } from "./channels.ts";
 import { HORIZON_URL, RAILS, fmtFiat } from "./config.ts";
-import type { ProofArg } from "./demoAttest.ts";
+import type { ProofArg } from "./proof.ts";
 import { keyClient, readClient } from "./ramp.ts";
 import { openPayee } from "./seal.ts";
 

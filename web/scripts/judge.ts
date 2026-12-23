@@ -4,8 +4,11 @@
 //   2. SEP-24: a deposit is opened and an order reserved in the escrow
 //   3. five forged payment proofs are each refused by the contract (simulated, nothing sent)
 //   4. the honest proof settles the order: the contract releases USDC to our wallet
+//   5. a proof of a real PayPal sandbox payment, signed by Reclaim's public attestor, meets the same contract
 // usage: npm run judge [-- https://titian-orbit.vercel.app]
+import fs from "node:fs";
 import { Asset, BASE_FEE, Horizon, Keypair, Networks, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
+import { askEscrow, edited, VERDICTS } from "../src/lib/probe.ts";
 
 const base = (process.argv[2] ?? "https://titian-orbit.vercel.app").replace(/\/$/, "");
 const EXPERT = "https://stellar.expert/explorer/testnet";
@@ -70,6 +73,16 @@ const bal = (await horizon.loadAccount(kp.publicKey())).balances.find((b) => "as
 check("USDC released to the wallet", Number(bal) > 0, `${bal} USDC`);
 const st = (await (await fetch(`${T24}/transaction?id=${inter.id}`, { headers: { authorization: `Bearer ${jwt}` } })).json()).transaction;
 check("SEP-24 transaction completed", st?.status === "completed", st?.status);
+
+// 5. steps 3 and 4 use the demo bank, whose test key our server holds. This proof is not ours: Reclaim signed it. The contract
+// checks signature, then recipe, then order. So a genuine proof of an old order gets as far as "another order" (13), and the
+// same proof with one digit changed stops at the signature (11). Straight to the network's RPC, our server is not asked.
+const real = JSON.parse(fs.readFileSync(new URL("../public/proofs/paypal.json", import.meta.url), "utf8"));
+const pp = offers.find((o: { provider: string }) => o.provider === "paypal");
+for (const [name, proof, want] of [["real PayPal proof: Reclaim's signature accepted by the contract", real, 13], ["same proof, one digit changed: refused", edited(real), 11]] as const) {
+  const n = await askEscrow(proof, pp?.id).catch((e) => String(e.message ?? e));
+  check(name, n === want, typeof n === "number" ? VERDICTS[n] ?? `error ${n}` : n);
+}
 
 const failed = results.filter((r) => !r[1]).length;
 console.log(`\n${results.length - failed}/${results.length} checks passed`);

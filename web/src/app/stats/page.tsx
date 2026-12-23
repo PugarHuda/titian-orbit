@@ -59,7 +59,8 @@ export default async function Stats() {
       <p className="note">
         <span suppressHydrationWarning data-i18n="attestorA">Reclaim&apos;s public attestor (the PayPal rail&apos;s signer, 0x2448…9072):</span>{" "}
         <b className={s.attestor.up ? "okmsg" : "err"}>{s.attestor.up ? <><span suppressHydrationWarning data-i18n="">reachable</span>{`, ${s.attestor.ms} ms`}</> : <span suppressHydrationWarning data-i18n="">not reachable right now</span>}</b>.{" "}
-        <span suppressHydrationWarning data-i18n="attestorB">If it is down, proofs wait and orders expire back to the seller; no USDC moves without a valid signature.</span>
+        <span suppressHydrationWarning data-i18n="attestorB">If it is down, proofs wait and orders expire back to the seller; no USDC moves without a valid signature.</span>{" "}
+        <a href="/rails" suppressHydrationWarning data-i18n="">Who you trust on each rail</a>
       </p>
       <p className="note">
         <span suppressHydrationWarning data-i18n="compatA">Wallet compatibility: SDF&apos;s anchor test suite (</span><code>@stellar/anchor-tests</code><span suppressHydrationWarning data-i18n="compatB">) runs against this site every 6 hours

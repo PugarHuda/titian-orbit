@@ -3,7 +3,7 @@
 // No trust in this server or in the JWS is needed: the contract re-verifies the attestor
 // signatures and every field, including that contextMessage equals the intent id.
 import { StrKey } from "@stellar/stellar-sdk";
-import { toProofArg } from "@/lib/demoAttest";
+import { toProofArg } from "@/lib/proof";
 import { settleEscrow } from "@/lib/escrow";
 import { fail, ipOf, json, limited } from "@/lib/http";
 import { contractError, fulfill } from "@/lib/relay";

@@ -18,7 +18,12 @@ export const REFLECTOR_CEX = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKO
 /** The standing challenge on /bounty: an offer on the PayPal rail whose payee is at a reserved TLD, so nobody can be paid
  *  there and no honest proof exists. Kept out of the order book (`listOffers`). Seeded by scripts/seed.mjs. */
 export const BOUNTY = { offer: Number(process.env.NEXT_PUBLIC_BOUNTY_OFFER || 3), prize: 5, payee: "nobody@titian-bounty.invalid" };
+/** Simulation only: opens an order and offers it a proof in one call, so anyone can ask the live escrow about a real proof (contracts/probe). */
+export const PROBE_ID = "CACCCMRLELJ6OMRGDFEUV555I2VQVSWQZK3S6HLBHVDSJ5EFAYR3F6HI";
 export const EXPERT = "https://stellar.expert/explorer/testnet";
+
+/** A seller who caps orders here and asks for no deposit is marked as good for a first order (Bisq Easy caps new trades too). */
+export const STARTER_MAX = 20;
 
 export const USDC_UNIT = 10_000_000n;
 export const PRICE_SCALE = 10_000_000;

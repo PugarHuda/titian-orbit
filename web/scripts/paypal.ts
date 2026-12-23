@@ -80,7 +80,7 @@ if (cmd === "hash") {
   if (res.error) throw new Error(`attestor: ${JSON.stringify(res.error)}`);
   const c = res.claim;
   console.log("attestor", res.signatures.attestorAddress, "signed", c.context);
-  const { toProofArg } = await import("../src/lib/demoAttest.ts");
+  const { toProofArg } = await import("../src/lib/proof.ts");
   const { keyClient } = await import("../src/lib/ramp.ts");
   const proof = toProofArg(c, [Buffer.from(res.signatures.claimSignature).toString("hex")]);
   fs.writeFileSync(new URL(`../../docs/paypal-proof-${intentArg}.json`, import.meta.url), JSON.stringify({ claim: c, signature: proof.signatures[0].toString("hex"), attestor: res.signatures.attestorAddress }, null, 1));

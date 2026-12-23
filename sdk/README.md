@@ -4,6 +4,8 @@ Let your users buy USDC on Stellar with a bank transfer. Testnet only, no depend
 browser import it from `https://cdn.jsdelivr.net/npm/titian-sdk@0.1.0/index.js`.
 For a button with the whole flow behind it, use [`embed.js`](https://github.com/PugarHuda/titian-orbit/blob/main/web/public/embed.js) instead.
 
+A whole working page: [`shop.html`](https://titian-orbit.vercel.app/shop.html) ([source](https://github.com/PugarHuda/titian-orbit/blob/main/web/public/shop.html)).
+
 ```js
 import { Titian } from "titian-sdk";
 

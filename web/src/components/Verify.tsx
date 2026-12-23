@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { keccak256, toUtf8Bytes, verifyMessage } from "ethers";
-import { readClient } from "@/lib/ramp";
+import { askEscrow, VERDICTS } from "@/lib/probe";
+import { listOffers, readClient } from "@/lib/ramp";
 import { useT } from "./Lang";
 
 type Claim = { provider: string; parameters: string; context: string; owner: string; timestampS: number; epoch: number };
@@ -58,6 +59,12 @@ export function Verify() {
       out.push(ctx.contextMessage
         ? { ok: true, text: t("Bound to order #{id} on the contract it was made for: it cannot settle any other order", { id: ctx.contextMessage }) }
         : { ok: false, text: t("No order id in the claim: the contract would refuse it") });
+      // the checks above are ours; this one is the contract's own answer
+      const offer = matched && signatures.length === 1 ? (await listOffers()).find((o) => o.provider === matched) : undefined;
+      if (offer) {
+        const n = await askEscrow({ claim, signature: signatures[0] }, offer.id, Number(offer.min_order) / 1e7 || 1);
+        out.push({ ok: n === 0 || n === 13, text: t("The live contract, asked just now with a new order: {v}", { v: t(VERDICTS[n] ?? `error ${n}`) }) });
+      }
     } catch (e) {
       out.push({ ok: false, text: (e as Error).message });
     }

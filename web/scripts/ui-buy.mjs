@@ -61,6 +61,21 @@ async function bounty() {
     process.exitCode = 1;
   }
 }
+/** The example shop, served from another site: titian-sdk has to work across origins. */
+async function shop() {
+  const page = await (await browser.newContext()).newPage();
+  try {
+    const html = await (await fetch(`${base}/shop.html`)).text();
+    await page.route("https://shop.example/", (r) => r.fulfill({ contentType: "text/html", body: html }));
+    await page.goto("https://shop.example/");
+    await page.getByRole("button", { name: "Pay by bank" }).click();
+    await page.getByText(/wallet now holds [\d.]+ USDC/).waitFor({ timeout: 90_000 });
+    console.log("shop: a page on another site took a bank transfer and got USDC");
+  } catch (e) {
+    console.error(`shop: ${e.message}\non the page: ${await page.locator("#log").allTextContents()}`);
+    process.exitCode = 1;
+  }
+}
 /** A visitor gets their browser's language, and a language they picked themselves stays picked. */
 async function language() {
   const page = await (await browser.newContext({ locale: "id-ID" })).newPage();
@@ -76,5 +91,5 @@ async function language() {
     process.exitCode = 1;
   }
 }
-await Promise.all([language(), bounty(), buy("phone, plain order", { width: 390, height: 844 }, false), buy("desktop, bank to QR", { width: 1280, height: 900 }, true, "/request")]);
+await Promise.all([language(), shop(), bounty(), buy("phone, plain order", { width: 390, height: 844 }, false), buy("desktop, bank to QR", { width: 1280, height: 900 }, true, "/request")]);
 await browser.close();

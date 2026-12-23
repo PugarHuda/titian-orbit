@@ -9,9 +9,10 @@ import { EXPERT, HORIZON_URL, PASSPHRASE, USDC_ISSUER } from "@/lib/config";
 import { signIn } from "@/lib/wallet";
 import { useT } from "./Lang";
 import { submitTx } from "@/lib/submit";
+import { askEscrow, edited, VERDICTS } from "@/lib/probe";
 
 type Row = { title: string; text: string; ok?: boolean; link?: [string, string] };
-type Offer = { id: number; seller: string; currency: string; available: number; min: number; max: number; paused: boolean; gated: boolean };
+type Offer = { id: number; provider: string; seller: string; currency: string; available: number; min: number; max: number; paused: boolean; gated: boolean };
 type Offers = { offers: Offer[]; jurorStake?: number; pool?: string[] };
 const ATTACKS = ["underpay", "stranger", "other", "old", "forge"] as const;
 
@@ -68,6 +69,14 @@ export function JudgeTour() {
       // 4. the honest proof settles it
       const p = await post<{ hash: string }>("/api/prove-demo", { intentId: i.intentId });
       add({ title: "Prove", text: "A signed record of the transfer (the demo rail; the PayPal rail is the real one) settles the order. The anchor's relayer sent it, not the buyer: whoever submits a proof, the USDC can only go to the order's recipient, so a stolen or front-run proof pays the same buyer.", ok: true, link: [`${EXPERT}/tx/${p.hash}`, "settlement"] });
+
+      // the demo bank's key is ours, so put a proof we could not have signed in front of the same contract
+      const pp = offers.find((o) => o.provider === "paypal");
+      if (pp) {
+        const real = await fetch("/proofs/paypal.json").then(body);
+        const [genuine, altered] = await Promise.all([askEscrow(real, pp.id), askEscrow(edited(real), pp.id)]);
+        add({ title: "A real PayPal proof", text: `Reclaim's public attestor signed this one, for a PayPal sandbox payment. Contract: ${VERDICTS[genuine] ?? `error ${genuine}`}. With one digit changed: ${VERDICTS[altered] ?? `error ${altered}`}.`, ok: genuine === 13 && altered === 11, link: ["/rails", "who each rail trusts"] });
+      }
 
       // 5. a second order where the buyer says the proof fails: frozen for the panel
       const j = await post<{ intentId: number }>("/api/reserve", { token: jwt, offerId: (fit(2) ?? offer).id, amount: "2" });

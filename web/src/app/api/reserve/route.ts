@@ -28,6 +28,7 @@ async function makeRoom() {
   }
 }
 
+export { preflight as OPTIONS } from "@/lib/http";
 export async function POST(req: Request) {
   const b = await req.json();
   const t = verifyJwt<{ txid?: string }>(b.token);

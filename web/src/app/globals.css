@@ -374,3 +374,5 @@ details summary { cursor: pointer; font-size: 0.84rem; color: #c9cdcb; margin-to
 .launch li span { color: inherit; opacity: 0.8; font-size: 0.92rem; }
 .launch .btn { width: 100%; justify-content: center; }
 .steps-mini { padding-left: 18px; margin: 8px 0; font-size: 0.9rem; display: grid; gap: 4px; }
+.rail td { vertical-align: top; padding: 7px 0; font-size: 0.92rem; }
+.rail td:first-child { width: 34%; padding-right: 16px; color: #9ba19f; }

@@ -68,7 +68,7 @@ https://titian-orbit.vercel.app/judge plays the whole product in one button.
 Locally, against the live testnet contract (Node 22.18+ or 24, Rust + the `stellar` CLI only for the contract):
 
 ```bash
-cd web && npm ci && npm run judge         # the whole claim set against the live anchor, no keys (12 checks)
+cd web && npm ci && npm run judge         # the whole claim set against the live anchor, no keys (14 checks)
 cd .. && cargo test                         # contract tests (contracts/ramp)
 cd web && npm ci && npm test                 # unit tests: sessions, sealing, signing schemes, webhook check
 node scripts/env-local.mjs                   # writes web/.env.local with fresh testnet keys (see .env.example)

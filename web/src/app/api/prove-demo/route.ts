@@ -3,6 +3,7 @@ import { signDemoClaim } from "@/lib/demoAttest";
 import { fail, ipOf, json, limited, settledOrder } from "@/lib/http";
 import { contractError, fulfill, intentView } from "@/lib/relay";
 
+export { preflight as OPTIONS } from "@/lib/http";
 export async function POST(req: Request) {
   if (await limited(`prove-demo:${ipOf(req)}`, 30, 600)) return fail("too many requests from here: try again in a few minutes", 429);
   // `share` underpays on purpose (0.75 = 75%), to show the contract releasing only what was paid

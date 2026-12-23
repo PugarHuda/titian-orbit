@@ -1,7 +1,7 @@
 // Uploads a ramp WASM, creates the contract and prepays 30 days of storage for both. The stellar CLI cannot do this while
 // testnet's rent is high: one upload costs thousands of XLM and its fee field stops at 429 (see FEE_CAP in ramp.ts), so
 // each step goes out in a fee bump, paid from Friendbot. Prints the contract id last. Each step is skipped if it is done.
-// usage: node scripts/deploy.ts <file.wasm>      deploys the ramp
+// usage: node scripts/deploy.ts <file.wasm>      deploys the ramp (add --plain for a contract with no constructor: the probe)
 //        node scripts/deploy.ts <CONTRACT_ID>    only prepays, for any contract: one whose own code extends its storage
 //        (the CCTP hook) charges that to whoever calls it next, which was 7,719 XLM on 2026-12-22
 import assert from "node:assert/strict";
@@ -51,7 +51,7 @@ if (!/^C[A-Z2-7]{55}$/.test(id)) {
   const r = await send("create", Operation.createCustomContract({
     address: new Address(me), wasmHash: hash,
     // admin, usdc, oracle, band_bps, intent_ttl
-    constructorArgs: [arg(me), arg(USDC_SAC), arg(REFLECTOR_FX), nativeToScVal(300, { type: "u32" }), nativeToScVal(3600, { type: "u64" })],
+    constructorArgs: process.argv[3] === "--plain" ? [] : [arg(me), arg(USDC_SAC), arg(REFLECTOR_FX), nativeToScVal(300, { type: "u32" }), nativeToScVal(3600, { type: "u64" })],
   }));
   id = String(scValToNative(r.returnValue!));
   console.log(`created ${id}`);

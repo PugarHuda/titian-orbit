@@ -2026,6 +2026,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "titian-probe"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
 name = "titian-ramp"
 version = "1.7.0"
 dependencies = [

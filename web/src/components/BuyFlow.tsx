@@ -7,7 +7,7 @@ import { ReceiptHash } from "./ReceiptHash";
 import { EscrowPanel } from "./EscrowPanel";
 import { Steps } from "./Bridge";
 import { useT } from "./Lang";
-import { EXPERT } from "@/lib/config";
+import { EXPERT, STARTER_MAX } from "@/lib/config";
 import { CctpRoute, CctpStatus, PayoutRoute, signEntries } from "./CctpRoute";
 import { QR_COUNTRIES, QrFields, QrPayout, type QrQuote, routeToQr } from "./BankQr";
 import { askOf, payQr, readQr } from "@/lib/payQr";
@@ -405,6 +405,7 @@ export function BuyFlow({
                       <span className="name">{o.price.toFixed(4)} {o.currency}</span>
                       {/* ponytail: tiers from the on-chain record only (sales, disputes lost, volume) */}
                       {o.demo && <span className="badge" title="The anchor's own testnet seller, topped up automatically for judge mode">{t("demo liquidity")}</span>}
+                      {o.max > 0 && o.max <= STARTER_MAX && !o.depositBps && <span className="badge" title={t("Small orders, no deposit")}>{t("good first order")}</span>}
                       {!o.lost && o.fills >= 20 && o.volume >= 1000 && <span className="badge gold" title="20+ sales, 1,000+ USDC sold, no dispute lost">{t("trusted")}</span>}
                       {!o.lost && o.fills >= 5 && !(o.fills >= 20 && o.volume >= 1000) && <span className="badge" title="5+ sales on-chain and no dispute lost">{t("reliable")}</span>}
                       <br />

@@ -57,6 +57,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                   {CONTRACT_ID.slice(0, 6)}…{CONTRACT_ID.slice(-4)}
                 </a>
                 . Prices checked against the Reflector oracle.{" "}
+                <Link href="/rails" suppressHydrationWarning data-i18n="">Who you trust on each rail</Link>.{" "}
                 <Link href="/feedback" suppressHydrationWarning data-i18n="">Tell us what went wrong</Link>
               </p>
             </div>

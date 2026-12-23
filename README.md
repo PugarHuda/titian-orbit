@@ -31,10 +31,13 @@ PASS  forged proof refused: Edit one byte of a signed record  contract rejected:
 PASS  honest proof verified on-chain, order settled  https://stellar.expert/explorer/testnet/tx/bfde3398…
 PASS  USDC released to the wallet  4.9875000 USDC
 PASS  SEP-24 transaction completed  completed
-12/12 checks passed
+PASS  real PayPal proof: Reclaim's signature accepted by the contract  signature and recipe accepted; refused because the proof belongs to another order
+PASS  same proof, one digit changed: refused  refused at the signature: no attestor trusted on this rail signed these bytes
+14/14 checks passed
 ```
 
-Every line prints its testnet link. [`CLAIMS.md`](CLAIMS.md) maps each claim to a transaction, a contract function or a
+The first twelve use a demo bank whose test key is ours. The last two do not: Reclaim's public attestor signed that proof of a
+PayPal sandbox payment, and your machine asks the live contract about it directly. [`CLAIMS.md`](CLAIMS.md) maps each claim to a transaction, a contract function or a
 test. In a browser, https://titian-orbit.vercel.app/judge plays the whole product in one button.
 
 ![Buy page](docs/buy.png)
@@ -65,6 +68,9 @@ below was built after it, during **Stellar Hacks: Full Orbit**:
 
 - **Pay my QR.** [`/request`](https://titian-orbit.vercel.app/request) turns a PIX, QRIS or VietQR code into a link; whoever
   opens it pays from their own bank, and the code gets paid.
+- **Who you trust, rail by rail.** [`/rails`](https://titian-orbit.vercel.app/rails) says who signs each rail's proofs, what a proof
+  shows, what can still go wrong, and puts a real PayPal proof in front of the live contract on every load ([`contracts/probe`](contracts/probe/src/lib.rs)).
+- **A shop in one file.** [`shop.html`](https://titian-orbit.vercel.app/shop.html) takes a bank transfer and gets USDC with [`titian-sdk`](sdk), from any site.
 - **Break it and keep the money.** [`/bounty`](https://titian-orbit.vercel.app/bounty) holds 25 testnet USDC for anyone who
   gets a false payment claim past the contract, on a rail whose signing key we do not have.
 
@@ -163,6 +169,7 @@ web/                   Next.js 16 app: buyer + seller UI and the SEP-1/10/12/24/
   src/lib/payQr.ts     SEPA (EPC) and Pix QR payloads
   scripts/             seed, smoke test, SEP-24 wallet simulator, panel vote
 extension/             Chrome extension: the PayPal proof in one click
+contracts/probe/       asks the live escrow about a proof, in simulation only
 sdk/                   a small JavaScript client for wallets and apps
 scripts/deploy-testnet.sh   build, test, deploy, seed
 ```

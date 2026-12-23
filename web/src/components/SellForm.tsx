@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Asset, BASE_FEE, Horizon, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
-import { EXPERT, HORIZON_URL, PASSPHRASE, RAILS, USDC_ISSUER } from "@/lib/config";
+import { EXPERT, HORIZON_URL, PASSPHRASE, RAILS, STARTER_MAX, USDC_ISSUER } from "@/lib/config";
 import { walletClient } from "@/lib/ramp";
 import { connectWallet, signIn, signWith } from "@/lib/wallet";
 import { SellerEscrow } from "./SellerEscrow";
@@ -11,6 +11,7 @@ import { ReceiptHash } from "./ReceiptHash";
 import { submitTx } from "@/lib/submit";
 
 const CURRENCIES = ["EUR", "GBP", "BRL", "MXN", "ARS", "CHF", "CAD", "THB"];
+const LIVE_RAILS = ["demo", "paypal"]; // the ones registered on the contract
 const USDC = new Asset("USDC", USDC_ISSUER);
 
 type Order = { intentId: number; offerId: number; recipient: string; amount: string; fiatDue: string; currency: string; expires: number; disputed: boolean };
@@ -71,6 +72,9 @@ export function SellForm({ withdraw: w24 }: { withdraw?: { token: string; txid: 
   }, [currency]);
   const pickMode = (m: "sell" | "cashout") => { setMode(m); setPrice(null); setPremium(null); };
   const pickCurrency = (c: string) => { setCurrency(c); setPrice(null); };
+  // the PayPal recipe proves US dollar payments only
+  const currencies = rail === "paypal" ? ["USD"] : CURRENCIES;
+  const pickRail = (r: string) => { setRail(r); if ((r === "paypal") !== (currency === "USD")) pickCurrency(r === "paypal" ? "USD" : "EUR"); };
 
   async function refresh(a = addr) {
     if (!a) return;
@@ -338,7 +342,7 @@ export function SellForm({ withdraw: w24 }: { withdraw?: { token: string; txid: 
         <div className="field">
           <label htmlFor="cur">Currency you want to receive</label>
           <select id="cur" value={currency} onChange={(e) => pickCurrency(e.target.value)}>
-            {CURRENCIES.map((c) => <option key={c}>{c}</option>)}
+            {currencies.map((c) => <option key={c}>{c}</option>)}
           </select>
         </div>
         <div className="field">
@@ -369,14 +373,14 @@ export function SellForm({ withdraw: w24 }: { withdraw?: { token: string; txid: 
         </div>
         <div className="field">
           <label htmlFor="rail">How you get paid</label>
-          <select id="rail" value={rail} onChange={(e) => setRail(e.target.value)}>
-            {Object.entries(RAILS).map(([k, r]) => <option key={k} value={k} disabled={k !== "demo"}>{r.label}{k !== "demo" ? " (needs a Reclaim provider)" : ""}</option>)}
+          <select id="rail" value={rail} onChange={(e) => pickRail(e.target.value)}>
+            {Object.entries(RAILS).map(([k, r]) => <option key={k} value={k} disabled={!LIVE_RAILS.includes(k)}>{r.label}{LIVE_RAILS.includes(k) ? "" : " (needs a Reclaim provider)"}</option>)}
           </select>
           <span className="hint">{RAILS[rail].hint}</span>
         </div>
         <div className="field">
           <label htmlFor="payee">Your account on that rail</label>
-          <input id="payee" placeholder="IBAN, PIX key or account id, exactly as the app shows it" value={payee} onChange={(e) => setPayee(e.target.value)} />
+          <input id="payee" placeholder={rail === "paypal" ? "PayPal email, exactly as PayPal shows it to the payer" : "IBAN, PIX key or account id, exactly as the app shows it"} value={payee} onChange={(e) => setPayee(e.target.value)} />
           <span className="hint">Stored on-chain only as a hash. Buyers see it after they reserve.</span>
         </div>
         <div className="field">
@@ -386,6 +390,10 @@ export function SellForm({ withdraw: w24 }: { withdraw?: { token: string; txid: 
             <input aria-label="Largest order" inputMode="decimal" placeholder="no maximum" value={maxOrder} onChange={(e) => setMaxOrder(e.target.value)} />
           </div>
         </div>
+        <label className="check">
+          <input type="checkbox" checked={Number(maxOrder) > 0 && Number(maxOrder) <= STARTER_MAX} onChange={(e) => { setMaxOrder(e.target.checked ? String(STARTER_MAX) : ""); if (e.target.checked) setMinOrder("1"); }} />
+          {t("Welcome first-time buyers: orders of 1 to {n} USDC, no deposit. Buyers see your offer marked as a good first order.", { n: STARTER_MAX })}
+        </label>
         <label className="check">
           <input type="checkbox" checked={gated} onChange={(e) => setGated(e.target.checked)} />
           Only buyers screened by Titian (it co-signs each order and rate-limits accounts). Off: anyone can reserve directly on-chain.

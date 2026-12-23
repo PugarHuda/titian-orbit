@@ -1,0 +1,58 @@
+<!doctype html>
+<!-- A whole integration in one file: a shop that takes a bank transfer and gets USDC. It uses only titian-sdk and the
+     Stellar SDK, both from a CDN. Copy it anywhere; it runs on any origin. Testnet, demo bank. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kopi Kita · a titian-sdk example</title>
+<style>
+  body { font: 17px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 3rem auto; padding: 0 1rem; color: #2b1d12; background: #fbf6ee; }
+  button { font: inherit; font-weight: 600; padding: .7rem 1.2rem; border: 0; border-radius: .4rem; background: #7a3e12; color: #fff; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  li { margin: .4rem 0; } small, a { color: #7a3e12; }
+</style>
+<h1>Kopi Kita</h1>
+<p>One bag of coffee, 5 USDC. The customer pays from a bank account; the shop's Stellar wallet gets the USDC.</p>
+<button id="pay">Pay by bank</button>
+<ol id="log" aria-live="polite"></ol>
+<p><small>An example for developers: <a href="https://github.com/PugarHuda/titian-orbit/blob/main/web/public/shop.html">read this page's source</a>, about 40 lines. The bank is simulated and the money is testnet money.</small></p>
+<script src="https://cdn.jsdelivr.net/npm/@stellar/stellar-sdk@17.5.0/dist/stellar-sdk.min.js"></script>
+<script type="module">
+  import { Titian } from "https://cdn.jsdelivr.net/npm/titian-sdk@0.1.0/index.js";
+  const { Asset, Horizon, Keypair, Networks, Operation, TransactionBuilder } = window.StellarSdk;
+
+  const say = (text, href) => { const li = document.createElement("li"); li.textContent = text + " "; if (href) { const a = document.createElement("a"); a.href = href; a.textContent = "see it on-chain"; li.append(a); } log.append(li); };
+  const log = document.getElementById("log"), pay = document.getElementById("pay");
+  const USDC = new Asset("USDC", "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5");
+  const horizon = new Horizon.Server("https://horizon-testnet.stellar.org");
+  const signWith = (key) => (xdr) => { const tx = TransactionBuilder.fromXDR(xdr, Networks.TESTNET); tx.sign(key); return tx.toXDR(); };
+
+  // a real shop has its wallet already; this one is made for the visit
+  async function shopWallet() {
+    const key = Keypair.random();
+    await fetch(`https://friendbot.stellar.org?addr=${key.publicKey()}`);
+    const tx = new TransactionBuilder(await horizon.loadAccount(key.publicKey()), { fee: "1000", networkPassphrase: Networks.TESTNET })
+      .addOperation(Operation.changeTrust({ asset: USDC })).setTimeout(60).build();
+    tx.sign(key);
+    await horizon.submitTransaction(tx);
+    return key;
+  }
+
+  pay.onclick = async () => {
+    pay.disabled = true; log.textContent = "";
+    try {
+      const shop = await shopWallet(), titian = new Titian();
+      await titian.signIn(shop.publicKey(), signWith(shop));
+      const [best] = await titian.offers({ usdc: 5, currency: "EUR" });
+      if (!best) throw new Error("No seller has 5 USDC right now.");
+      const order = await titian.reserve(best.id, 5);
+      say(`Order #${order.intentId}: please transfer ${order.fiatDue} ${order.currency} to ${order.payee}.`);
+      await titian.proveDemo(order.intentId); // the demo bank plays the customer's transfer
+      if (!(await titian.settled(order.intentId, { timeoutMs: 60_000 }))) throw new Error("The payment was not confirmed in time.");
+      const line = (await horizon.loadAccount(shop.publicKey())).balances.find((b) => b.asset_code === "USDC");
+      say(`Paid. The shop's wallet now holds ${Number(line.balance)} USDC.`, `https://stellar.expert/explorer/testnet/account/${shop.publicKey()}`);
+    } catch (e) { say(`Something went wrong: ${e.message}`); }
+    pay.disabled = false;
+  };
+</script>
+</html>

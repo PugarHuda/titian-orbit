@@ -2,6 +2,8 @@ import { StrKey } from "@stellar/stellar-sdk";
 
 export const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { "Access-Control-Allow-Origin": "*" } });
+/** Lets a page on any site call this route (titian-sdk in a browser). Safe: a call carries its own token, never a cookie. */
+export const preflight = () => new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "content-type", "Access-Control-Allow-Methods": "POST" } });
 export const fail = (error: string, status = 400) => json({ error }, status);
 
 /**

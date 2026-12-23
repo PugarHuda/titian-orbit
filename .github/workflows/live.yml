@@ -79,7 +79,7 @@ jobs:
         run: node scripts/keep-funded.ts
       - name: Every page renders its heading (a server error leaves a 200 with an empty body)
         run: |
-          for p in / /buy /sell /cashout /withdraw /disputes /verify /receipts /stats /wallets /judge /request /bounty; do
+          for p in / /buy /sell /cashout /withdraw /disputes /verify /receipts /stats /wallets /judge /request /bounty /rails; do
             curl -fsS "https://titian-orbit.vercel.app$p" | grep -q '<h1' || { echo "$p is empty"; exit 1; }
           done
           curl -fsS https://titian-orbit.vercel.app/api/receipts > /dev/null

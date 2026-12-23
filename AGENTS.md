@@ -7,6 +7,7 @@ How to build, test, run and deploy Titian. Plain commands, Stellar testnet only.
 | Path | What |
 |---|---|
 | `contracts/ramp` | The Soroban escrow (Rust, soroban-sdk 30.1). `src/lib.rs` contract, `src/proof.rs` Reclaim claim check, `src/oracle.rs` price feeds, `src/tw.rs` Trustless Work, `src/test.rs` tests |
+| `contracts/probe` | Simulation only: opens an order and offers it a proof in one call, so anyone can ask the live escrow about a real proof |
 | `web` | Next.js 16 app: the SEP-1/6/10/12/24/31/38 anchor (`src/app/api`, `src/lib/anchor.ts`), the pages, the relayer |
 | `web/scripts` | Journey scripts that act as a wallet or a sending anchor over public HTTP; `judge.ts` is the one-command check |
 | `scripts` | Contract deploy scripts (`deploy-testnet.sh` for the current one) |
@@ -28,8 +29,8 @@ npm run judge -- http://localhost:3000                 # or any other instance
 ```
 
 It funds a new wallet with Friendbot, signs in with SEP-10, opens a SEP-24 deposit, reserves an order, has the
-contract refuse five forged proofs in simulation, settles with the honest proof and checks the USDC arrived. Exit
-code 0 means all 12 checks passed.
+contract refuse five forged proofs in simulation, settles with the honest proof and checks the USDC arrived. Then it puts a
+real PayPal proof, signed by Reclaim, in front of the same contract. Exit code 0 means all 14 checks passed.
 
 ## Tests
 
@@ -73,6 +74,7 @@ sequence number.
 ## On-chain references
 
 - Escrow (v1.7, the app's contract): `CBHIDPNA2ZPH5YHLXFFEBHEMBR7GTCNEPKRMWNYAGIXQOQE3CTI6IJBK`
+- Probe: `CACCCMRLELJ6OMRGDFEUV555I2VQVSWQZK3S6HLBHVDSJ5EFAYR3F6HI`
 - Escrow v1.6 (2026-12-22): `CCNG43ODYFTWANQTSDJJEANOV22DHSSDMEIIC6IFWCURLUNMHJNO3GYB` ([docs/v16-testnet.md](docs/v16-testnet.md))
 - Escrow v1.5 (until 2026-12-22): `CAYBCZ5M6JYWWTDIACO5SXGHNKXDDO5DW727KOZJJRS6ZX5HVLSTOWNL`
 - SEP-45 web auth (SDF sep45-reference v0.1.3, unmodified): `CCQYB3NTEDFRFKQ7X3AYKWA3BDMQTRAFELSZV6J3BXWUAUKABDQPGV44`
