@@ -1,4 +1,4 @@
-// Browser wallets through Stellar Wallets Kit: Freighter, xBull, Lobstr, Albedo, Hana, Rabet,
+// Browser wallets through Stellar Wallets Kit: Varial (formerly Freighter), xBull, Lobstr, Albedo, Hana, Rabet,
 // WalletConnect and more, behind one picker. Loaded on first use, so pages that never ask for a
 // wallet do not ship it.
 import { PASSPHRASE } from "./config";
@@ -21,7 +21,13 @@ function load(): Promise<Kit> {
 
 /** Opens the wallet picker and returns the chosen account. */
 export async function connectWallet(): Promise<string> {
-  return (await (await load()).authModal()).address;
+  const k = await load(), choice = k.authModal(), box = document.body.lastElementChild as HTMLElement;
+  // opened a second time, the picker shows its list before it listens, and a quick click would be lost. Show it when it is ready
+  box.style.visibility = "hidden";
+  await k.refreshSupportedWallets();
+  await new Promise((r) => setTimeout(r, 100));
+  box.style.visibility = "";
+  return (await choice).address;
 }
 
 /** Signs a transaction XDR with the connected wallet. */
