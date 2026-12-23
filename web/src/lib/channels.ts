@@ -7,6 +7,7 @@ import { createHash, randomInt } from "node:crypto";
 import { BASE_FEE, Horizon, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { anchorKeypair } from "./anchor.ts";
 import { HORIZON_URL, PASSPHRASE } from "./config.ts";
+import { kv } from "./http.ts";
 import { keyClient } from "./ramp.ts";
 import { submitTx } from "./submit.ts";
 
@@ -38,7 +39,10 @@ export async function keepFunded(address: string, min: number) {
 
 /** A channel account ready to use: opened on first use, topped up when it runs low. */
 export async function channel(use: keyof typeof POOL) {
-  const kp = channelKeypair(anchorKeypair(), use, randomInt(POOL[use]));
+  // in turn, not at random: of six visitors at once, two nearly always drew the same account and so the same sequence
+  // number, and Horizon held the loser for 30 s before saying so. Random only when Redis does not answer.
+  const turn = Number((await kv([["INCR", `titian:channel:${use}`]]))?.[0]) || randomInt(POOL[use]);
+  const kp = channelKeypair(anchorKeypair(), use, turn % POOL[use]);
   // sponsor channels pay classic fees only, a fraction of a cent of XLM
   return { kp, account: await keepFunded(kp.publicKey(), use === "relay" ? 1000 : 5) };
 }

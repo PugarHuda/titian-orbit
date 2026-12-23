@@ -67,7 +67,7 @@ async function submit(anchor: Keypair, c: Call, auth: xdr.SorobanAuthorizationEn
     const sent = await server.sendTransaction(ready);
     if (sent.status !== "PENDING" && sent.status !== "DUPLICATE") { await new Promise((s) => setTimeout(s, 2000)); continue; }
     let got = await server.getTransaction(sent.hash);
-    for (let n = 0; got.status === "NOT_FOUND" && n < 40; n++) { await new Promise((s) => setTimeout(s, 1000)); got = await server.getTransaction(sent.hash); }
+    for (let n = 0; got.status === "NOT_FOUND" && n < 4; n++) got = await server.getTransaction(sent.hash); // each look waits ten seconds (ramp.ts)
     if (got.status === "NOT_FOUND") continue;
     // a failed transaction changed nothing; built again it lands, or the simulation gives the contract's reason
     if (got.status !== "SUCCESS") { last = `${c.fn} failed on-chain (${sent.hash})`; continue; }

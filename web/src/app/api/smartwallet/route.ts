@@ -4,6 +4,7 @@
 // contract from the accepted smart-account WASM and every authorization entry covers exactly that
 // deployment, so its fee-paying signature can never carry any other call. It also relays one
 // call for such a wallet: add_context_rule (a recovery key), authorized by the wallet alone.
+import "@/lib/ramp"; // its getTransaction waits for the ledger
 import { createHash } from "node:crypto";
 import { Address, Operation, TransactionBuilder, rpc, xdr } from "@stellar/stellar-sdk";
 import { anchorKeypair } from "@/lib/anchor";
@@ -71,7 +72,7 @@ export async function POST(req: Request) {
     const sent = await server.sendTransaction(ready);
     if (sent.status === "ERROR") return fail("the network did not accept the deployment");
     let got = await server.getTransaction(sent.hash);
-    for (let n = 0; got.status === "NOT_FOUND" && n < 40; n++) { await new Promise((s) => setTimeout(s, 1000)); got = await server.getTransaction(sent.hash); }
+    for (let n = 0; got.status === "NOT_FOUND" && n < 4; n++) got = await server.getTransaction(sent.hash); // each look waits ten seconds (ramp.ts)
     if (got.status !== "SUCCESS") return fail(`the transaction failed on-chain (${sent.hash})`);
     return json({ hash: sent.hash, ledger: got.ledger });
   } catch (e) {

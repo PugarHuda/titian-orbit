@@ -162,6 +162,19 @@ rpc.Server.prototype.simulateTransaction = async function (this: rpc.Server, ...
   }
 };
 
+// The SDK waits for a transaction with pauses that grow by half each time (looks at 0, 1, 2.5, 4.8 and 8.1 s), so one that
+// landed in the next ledger was often noticed a ledger late, with the anchor's lock held: ten seconds an order instead of
+// five. Looking every second lives in the one method it asks through. A look that hangs counts as "not there yet".
+const look = rpc.Server.prototype.getTransaction;
+rpc.Server.prototype.getTransaction = async function (this: rpc.Server, ...a: Parameters<typeof look>) {
+  for (let n = 0; ; n++) {
+    const r = await Promise.race([look.apply(this, a), new Promise<null>((ok) => setTimeout(ok, 5000, null))]);
+    if (r && (r.status !== rpc.Api.GetTransactionStatus.NOT_FOUND || n >= 9)) return r;
+    if (!r && n >= 9) throw new Error("the Stellar RPC did not answer: please try again");
+    await new Promise((ok) => setTimeout(ok, 1000));
+  }
+};
+
 /** Read-only client (simulation only). */
 export const readClient = (contractId = CONTRACT_ID) =>
   contract.Client.from({ contractId, rpcUrl: RPC_URL, networkPassphrase: PASSPHRASE }) as Promise<Ramp>;

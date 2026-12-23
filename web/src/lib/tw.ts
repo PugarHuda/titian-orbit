@@ -27,7 +27,7 @@ export const build = async (path: string, body: unknown): Promise<string> => (aw
  *  before reporting a failure. Any other error is passed on. A deploy's return value is the new escrow's id. */
 export async function landed(hash: string, e: Error, server: Pick<rpc.Server, "getTransaction"> = new rpc.Server(RPC_URL), wait = 3000): Promise<{ contractId?: string }> {
   if (!/time(d )?.?out|50[234]/i.test(`${e.name} ${e.message}`)) throw e;
-  for (let n = 0; n < 12; n++) {
+  for (let n = 0; n < 4; n++) { // each look waits ten seconds (ramp.ts)
     const t = await server.getTransaction(hash).catch(() => null);
     if (t?.status === "FAILED") throw e;
     if (t?.status === "SUCCESS") {
