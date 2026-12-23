@@ -16,7 +16,7 @@ import { sponsored, testWallet } from "@/lib/testwallet";
 
 type OfferRow = {
   id: number; seller: string; currency: string; price: number; fair: number | null; provider: string; rail: string; available: number;
-  fills: number; volume: number; min: number; max: number; avgMin: number | null; lost: number; premiumBps: number | null; depositBps?: number; expires: number; demo?: boolean;
+  fills: number; volume: number; min: number; max: number; avgMin: number | null; lost: number; backed?: number; premiumBps: number | null; depositBps?: number; expires: number; demo?: boolean;
 };
 type Intent = {
   intentId: number; fiatDue: string; currency: string; payee: string; provider: string; rail: string;
@@ -416,6 +416,7 @@ export function BuyFlow({
                           o.premiumBps !== null && t("follows the oracle {p}%", { p: `${o.premiumBps >= 0 ? "+" : ""}${o.premiumBps / 100}` }),
                           o.fills + o.lost > 0 && t("{p}% completed", { p: Math.round((100 * o.fills) / (o.fills + o.lost)) }),
                           o.avgMin !== null && t("releases in ~{n} min", { n: Math.max(1, o.avgMin) }),
+                          !!o.backed && t("backed with {n} USDC", { n: Math.floor(o.backed) }),
                           o.lost && t(o.lost === 1 ? "{n} dispute lost" : "{n} disputes lost", { n: o.lost }),
                           o.depositBps && t("asks a refundable {p}% deposit in USDC", { p: o.depositBps / 100 }),
                           (o.min > 1 || o.max) && (o.max ? t("orders {a}–{b} USDC", { a: o.min, b: o.max }) : t("orders from {a} USDC", { a: o.min })),

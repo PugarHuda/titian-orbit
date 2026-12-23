@@ -20,6 +20,8 @@ export const REFLECTOR_CEX = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKO
 export const BOUNTY = { offer: Number(process.env.NEXT_PUBLIC_BOUNTY_OFFER || 3), prize: 5, payee: "nobody@titian-bounty.invalid" };
 /** Simulation only: opens an order and offers it a proof in one call, so anyone can ask the live escrow about a real proof (contracts/probe). */
 export const PROBE_ID = "CACCCMRLELJ6OMRGDFEUV555I2VQVSWQZK3S6HLBHVDSJ5EFAYR3F6HI";
+/** USDC staked behind sellers; a quarter is burned for each ruling against them (contracts/vouch). */
+export const VOUCH_ID = "CDXSX44DCEFKUK3IB5JJHBXE55OEBEGGU3BGFEICEGZZ7CZXTWAH37IC";
 export const EXPERT = "https://stellar.expert/explorer/testnet";
 
 /** A seller who caps orders here and asks for no deposit is marked as good for a first order (Bisq Easy caps new trades too). */

@@ -1,0 +1,68 @@
+// The sell page, clicked through as a new seller: connect, get test USDC, list PayPal dollars for first-time buyers, see the
+// offer marked on /buy, back another seller on /back, close the offer again. The wallet is a stand-in that answers the extension's own messages
+// (@stellar/freighter-api), so nobody has to click. usage: node scripts/ui-sell.mjs <site>   (needs playwright)
+import assert from "node:assert/strict";
+import { Keypair, TransactionBuilder, Networks, hash } from "@stellar/stellar-sdk";
+import { chromium } from "playwright";
+
+const base = (process.argv[2] ?? "https://titian-orbit.vercel.app").replace(/\/$/, "");
+const kp = Keypair.random(), me = { publicKey: kp.publicKey(), signerAddress: kp.publicKey() };
+assert.ok((await fetch(`https://friendbot.stellar.org?addr=${kp.publicKey()}`)).ok, "friendbot");
+const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined });
+const ctx = await browser.newContext({ locale: "en-US" });
+await ctx.exposeFunction("standInWallet", (m) => {
+  if (m.type === "SUBMIT_AUTH_ENTRY") return { ...me, signedAuthEntry: Buffer.from(kp.sign(hash(Buffer.from(m.entryXdr, "base64")))).toString("base64") };
+  if (m.type === "SUBMIT_TRANSACTION") { const tx = TransactionBuilder.fromXDR(m.transactionXdr, Networks.TESTNET); tx.sign(kp); return { ...me, signedTransaction: tx.toXDR() }; }
+  return { ...me, isConnected: true, isAllowed: true, network: "TESTNET", networkPassphrase: Networks.TESTNET };
+});
+await ctx.addInitScript(() => addEventListener("message", async (e) => {
+  if (e.data?.source === "FREIGHTER_EXTERNAL_MSG_REQUEST") postMessage({ ...(await window.standInWallet(e.data)), source: "FREIGHTER_EXTERNAL_MSG_RESPONSE", messagedId: e.data.messageId }, location.origin);
+}));
+const page = await ctx.newPage();
+try {
+  await page.goto(`${base}/sell`);
+  await page.getByRole("button", { name: "Connect a wallet" }).click();
+  await page.getByText("Varial", { exact: true }).click({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Get 200 testnet USDC" }).click({ timeout: 30_000 });
+  await page.getByText(/holds 200 USDC/).waitFor({ timeout: 60_000 });
+  await page.getByLabel("How you get paid").selectOption("paypal");
+  assert.equal(await page.getByLabel("Currency you want to receive").inputValue(), "USD", "PayPal proofs are in dollars");
+  await page.locator("#amt").fill("30");
+  await page.getByLabel("Your account on that rail").fill("seller-check@titian.invalid");
+  await page.getByLabel(/Welcome first-time buyers/).check();
+  await page.getByText(/Oracle rate 1\.0000/).waitFor({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Lock 30 USDC and list it" }).click();
+  await page.getByText(/Offer #\d+ is live/).waitFor({ timeout: 90_000 });
+  const { offers } = await (await fetch(`${base}/api/offers`)).json();
+  const mine = offers.find((o) => o.seller === kp.publicKey());
+  assert.deepEqual([mine?.provider, mine?.currency, mine?.min, mine?.max, mine?.available], ["paypal", "USD", 1, 20, 30]);
+  const buy = await ctx.newPage();
+  await buy.goto(`${base}/buy`);
+  await buy.getByRole("button", { name: "Pay in USD" }).click({ timeout: 30_000 });
+  await buy.getByRole("button", { name: /Compare all/ }).click();
+  await buy.getByText("good first order").first().waitFor({ timeout: 10_000 });
+  const back = await ctx.newPage(), friend = Keypair.random().publicKey();
+  await back.goto(`${base}/back?seller=${friend}`);
+  await back.getByText("0 USDC behind this seller").waitFor({ timeout: 30_000 });
+  await back.getByRole("button", { name: "Connect a wallet" }).click();
+  await back.getByText("Varial", { exact: true }).click({ timeout: 30_000 });
+  await back.getByRole("button", { name: "Back this seller" }).click();
+  await back.getByText(/^10 USDC behind this seller/).waitFor({ timeout: 90_000 });
+  console.log("back: 10 USDC staked behind another seller");
+  console.log(`sell: offer #${mine.id} listed for PayPal dollars, orders of 1 to 20 USDC, marked on /buy`);
+} catch (e) {
+  await page.screenshot({ path: "ui-sell.png", fullPage: true });
+  console.error(`sell: ${e.message}\non the page: ${await page.locator(".err, .okmsg").allTextContents()}`);
+  process.exitCode = 1;
+}
+// take it down, whatever happened above: nobody can be paid at that address
+await page.reload();
+await page.getByRole("button", { name: "Connect a wallet" }).click();
+await page.getByText("Varial", { exact: true }).click({ timeout: 30_000 });
+const close = page.getByRole("button", { name: /close|withdraw/i }).first();
+if (await close.waitFor({ timeout: 20_000 }).then(() => true, () => false)) {
+  await close.click();
+  await page.getByText(/Closed offer #\d+/).waitFor({ timeout: 60_000 });
+  console.log("sell: offer closed, USDC and bond back");
+}
+await browser.close();

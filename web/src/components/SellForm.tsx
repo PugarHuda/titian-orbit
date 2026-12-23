@@ -504,6 +504,7 @@ export function SellForm({ withdraw: w24 }: { withdraw?: { token: string; txid: 
             Reserved USDC stays locked until the buyer proves payment, you release it, or the hour runs out. A remittance you sent
             shows here too: it is a cash-out offer in your name until a buyer pays your recipient.
           </p>
+          {addr && <p className="note"><a href={`/back?seller=${addr}`}>{t("New seller? Ask people who know you to back you: share this page with them.")}</a></p>}
           <SellerEscrow addr={addr} offers={mine} />
         </section>
       </div>

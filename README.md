@@ -70,6 +70,8 @@ below was built after it, during **Stellar Hacks: Full Orbit**:
   opens it pays from their own bank, and the code gets paid.
 - **Who you trust, rail by rail.** [`/rails`](https://titian-orbit.vercel.app/rails) says who signs each rail's proofs, what a proof
   shows, what can still go wrong, and puts a real PayPal proof in front of the live contract on every load ([`contracts/probe`](contracts/probe/src/lib.rs)).
+- **Back a seller you know.** On [`/back`](https://titian-orbit.vercel.app/back) people put USDC behind a new seller, and buyers see it. Each panel
+  ruling against that seller burns a quarter, paid to nobody, so a staged dispute earns nothing ([`contracts/vouch`](contracts/vouch/src/lib.rs)).
 - **A shop in one file.** [`shop.html`](https://titian-orbit.vercel.app/shop.html) takes a bank transfer and gets USDC with [`titian-sdk`](sdk), from any site.
 - **Break it and keep the money.** [`/bounty`](https://titian-orbit.vercel.app/bounty) holds 25 testnet USDC for anyone who
   gets a false payment claim past the contract, on a rail whose signing key we do not have.
@@ -169,6 +171,7 @@ web/                   Next.js 16 app: buyer + seller UI and the SEP-1/10/12/24/
   src/lib/payQr.ts     SEPA (EPC) and Pix QR payloads
   scripts/             seed, smoke test, SEP-24 wallet simulator, panel vote
 extension/             Chrome extension: the PayPal proof in one click
+contracts/vouch/       USDC staked behind sellers, burned in part when the panel rules against them
 contracts/probe/       asks the live escrow about a proof, in simulation only
 sdk/                   a small JavaScript client for wallets and apps
 scripts/deploy-testnet.sh   build, test, deploy, seed

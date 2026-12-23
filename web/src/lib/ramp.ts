@@ -163,8 +163,8 @@ rpc.Server.prototype.simulateTransaction = async function (this: rpc.Server, ...
 };
 
 /** Read-only client (simulation only). */
-export const readClient = () =>
-  contract.Client.from({ contractId: CONTRACT_ID, rpcUrl: RPC_URL, networkPassphrase: PASSPHRASE }) as Promise<Ramp>;
+export const readClient = (contractId = CONTRACT_ID) =>
+  contract.Client.from({ contractId, rpcUrl: RPC_URL, networkPassphrase: PASSPHRASE }) as Promise<Ramp>;
 
 /** A sealed juror vote, computed here as the contract does (sha256 of the arbiter's ScVal XDR,
  *  the order id big-endian, the vote byte and the salt), so the salt never leaves the browser. */
@@ -175,10 +175,10 @@ export const voteCommitment = (arbiter: string, intentId: bigint, toBuyer: boole
 };
 
 /** Client that signs with a server-held key. */
-export const keyClient = (secret: string) => {
+export const keyClient = (secret: string, contractId = CONTRACT_ID) => {
   const kp = Keypair.fromSecret(secret);
   return contract.Client.from({
-    contractId: CONTRACT_ID,
+    contractId,
     rpcUrl: RPC_URL,
     networkPassphrase: PASSPHRASE,
     publicKey: kp.publicKey(),
@@ -190,8 +190,9 @@ export const keyClient = (secret: string) => {
 export const walletClient = (
   publicKey: string,
   signTransaction: (xdr: string, o?: { networkPassphrase?: string; address?: string }) => Promise<{ signedTxXdr: string; signerAddress?: string }>,
+  contractId = CONTRACT_ID,
 ) =>
-  contract.Client.from({ contractId: CONTRACT_ID, rpcUrl: RPC_URL, networkPassphrase: PASSPHRASE, publicKey, signTransaction }) as Promise<Ramp>;
+  contract.Client.from({ contractId, rpcUrl: RPC_URL, networkPassphrase: PASSPHRASE, publicKey, signTransaction }) as Promise<Ramp>;
 
 export type Offer = {
   id: number;

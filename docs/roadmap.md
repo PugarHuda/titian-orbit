@@ -14,7 +14,10 @@
 - **Buyer deposits on the demo offers.** Any seller can ask for one on `/sell` since v1.6. The team's demo offers do not,
   because a first-time visitor holds no USDC to put up.
 - **Trustless Work tranches for a seller's own wallet.** On `/buy` the demo seller opens an escrow in two tranches; on
-  `/sell` a seller's wallet still opens single-release escrows only.
+  `/sell` a seller's wallet still opens single-release escrows only. A seller gets the same staged release today by opening
+  one escrow per instalment; one escrow with tranches would save a deploy and add two wallet signatures.
+- **An Indonesian rupiah rail.** Reflector's testnet feed has no IDR price, and the contract refuses a currency it cannot
+  price. Rupiah sellers are paid out by QRIS from `/cashout` instead.
 - **A reversal recipe for PayPal.** `prove_reversal` works on the demo rail. On PayPal it cannot work yet: we looked at
   the same sandbox payment from both sides (2026-12-22), and each side has its own transaction id. The contract keeps the
   buyer's, and the page the seller can prove never shows it. A next contract version would have to match the two some
@@ -45,8 +48,10 @@
   to the anchor). Not built: the sealed payee box already covers the one secret an order needs, and chat adds
   moderation questions a hackathon should not answer in a hurry.
 - **Dutch-auction pricing and a Soroswap hook.** Offers float today (`premium_bps` over the oracle); a premium that
-  falls over time is a small change to `price_of`, and a Soroswap swap is one `on_settle` contract for the contract's hooks.
-- **zk-email (DKIM) proofs** of bank notification emails, for banks that no attestor can log in to.
+  falls over time is a small change to `price_of`, so it waits for the next contract version. Today a seller lowers it by
+  hand with `set_premium`. And a Soroswap swap is one `on_settle` contract for the contract's hooks.
+- **zk-email (DKIM) proofs** of bank notification emails, for banks that no attestor can log in to. The escrow accepts
+  attestor signatures (secp256k1) only, so an RSA-signed email needs a new contract version and an audit of its parser.
 - **A second attestor run by someone else**, so rails can require 2-of-2 instead of trusting Reclaim alone. The contract
   takes such claims since v1.6 (`fulfill_multi`).
 - **Mainnet checklist:** an external audit; an admin key in a multisig or behind a timelock; a juror pool that the

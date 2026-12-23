@@ -38,6 +38,9 @@ jobs:
       - name: "/buy, clicked through in a browser: an order on a phone screen, a pay-my-QR link paid by bank transfer, and a forged claim refused on /bounty"
         env: { CHROME: /usr/bin/google-chrome }
         run: node scripts/ui-buy.mjs https://titian-orbit.vercel.app
+      - name: "/sell and /back, clicked through with a stand-in wallet: list PayPal dollars for first-time buyers, back another seller, close the offer"
+        env: { CHROME: /usr/bin/google-chrome }
+        run: node scripts/ui-sell.mjs https://titian-orbit.vercel.app
       - if: failure()
         uses: actions/upload-artifact@v4
         with: { name: buy-page, path: web/ui-*.png }
@@ -79,7 +82,7 @@ jobs:
         run: node scripts/keep-funded.ts
       - name: Every page renders its heading (a server error leaves a 200 with an empty body)
         run: |
-          for p in / /buy /sell /cashout /withdraw /disputes /verify /receipts /stats /wallets /judge /request /bounty /rails; do
+          for p in / /buy /sell /cashout /withdraw /disputes /verify /receipts /stats /wallets /judge /request /bounty /rails /back; do
             curl -fsS "https://titian-orbit.vercel.app$p" | grep -q '<h1' || { echo "$p is empty"; exit 1; }
           done
           curl -fsS https://titian-orbit.vercel.app/api/receipts > /dev/null

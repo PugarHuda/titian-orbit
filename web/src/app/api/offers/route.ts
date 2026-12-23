@@ -1,6 +1,6 @@
 import { anchorKeypair } from "@/lib/anchor";
 import { demoSellerKey } from "@/lib/escrow";
-import { RAILS } from "@/lib/config";
+import { RAILS, VOUCH_ID } from "@/lib/config";
 import { json } from "@/lib/http";
 import { connection } from "next/server";
 import { buyerDeposits, listOffers, readClient } from "@/lib/ramp";
@@ -36,6 +36,11 @@ export async function GET(req: Request) {
   const sources = Object.fromEntries(await Promise.all([...currencies, "USDC"].map(sourcesOf)));
   const reps = Object.fromEntries(
     await Promise.all([...new Set(offers.map((o) => o.seller))].map(async (s) => [s, (await c.reputation({ seller: s })).result])),
+  );
+  // USDC others put behind each seller; the list must not depend on it
+  const vouch = await readClient(VOUCH_ID).catch(() => null);
+  const backed = Object.fromEntries(
+    await Promise.all(Object.keys(reps).map(async (s) => [s, vouch ? await vouch.backing({ seller: s }).then((r) => Number(r.result) / 1e7, () => 0) : 0])),
   );
   const optimistic = Object.fromEntries(
     await Promise.all(offers.map(async (o) => [o.id, (await c.optimistic_window({ offer_id: BigInt(o.id) })).result ?? null])),
@@ -78,6 +83,7 @@ export async function GET(req: Request) {
       // average minutes from reservation to release, and disputes the panel ruled against them
       avgMin: reps[o.seller]?.fills ? Math.round(Number(reps[o.seller].secs) / reps[o.seller].fills / 60) : null,
       lost: reps[o.seller]?.lost ?? 0,
+      backed: backed[o.seller] ?? 0,
       // the anchor's own testnet seller, topped up for judge mode: not a market maker
       demo: o.seller === demoSellerKey(),
     })),
