@@ -52,7 +52,7 @@
   hand with `set_premium`. And a Soroswap swap is one `on_settle` contract for the contract's hooks.
 - **zk-email (DKIM) proofs** of bank notification emails, for banks that no attestor can log in to. The escrow accepts
   attestor signatures (secp256k1) only, so an RSA-signed email needs a new contract version and an audit of its parser.
-- **A second attestor run by someone else**, so rails can require 2-of-2 instead of trusting Reclaim alone. The contract
+- **A second attestor run by someone else** ([how to run it](run-an-attestor.md)), so rails can require 2-of-2 instead of trusting Reclaim alone. The contract
   takes such claims since v1.6 (`fulfill_multi`).
 - **Mainnet checklist:** an external audit; an admin key in a multisig or behind a timelock; a juror pool that the
   team does not run; mainnet Reflector feeds for every corridor; and Redis made required (without it the anchor's rate
