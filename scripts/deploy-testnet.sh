@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploys the ramp to Stellar testnet and gets it ready for the app: the code, two oracle guards, the rails, offers and juror
 # pool (web/scripts/seed.mjs). WASM is the release workflow's build, so stellar.expert can verify it:
-#   gh release download v1.7.0 && WASM=$PWD/titian-ramp_v1.7.0.wasm scripts/deploy-testnet.sh
+#   gh release download v1.8.0 && WASM=$PWD/titian-ramp_v1.8.0.wasm scripts/deploy-testnet.sh
 # CID=<id> resumes. Needs the stellar CLI, the titian-admin identity and .secrets.env.
 set -euo pipefail
 cd "$(dirname "$0")/.."

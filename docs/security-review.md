@@ -22,6 +22,8 @@ and the contract was redeployed:
   - Large orders can be appealed to a fresh panel, and a captured first panel that is overturned loses its stake.
   - Outstaking every honest juror in both rounds is still possible with enough money, so the testnet pool is called
     out as team-run above.
+- **High, found after the deadline, fixed in [v1.8](v18.md), open in v1.7: choosing the jurors.** A disputer that is a
+  contract could revert `dispute` until its own jurors were drawn. Test: `a_disputer_cannot_retry_until_its_friends_are_drawn`.
 - **Second pass, on the appeal code itself**, all fixed and tested:
   - The insurance top-up could be drained by a colluding seller and buyer; it is now capped by the seller's own
     contributions.

@@ -2001,3 +2001,17 @@ fn a_full_pool_draws_within_network_limits() {
         assert!(r.instructions < 200_000_000 && r.write_entries < 100);
     }
 }
+
+/// "I paid" needs no proof while nobody objects; once the seller does, a proof still settles it.
+#[test]
+fn a_disputed_i_paid_is_settled_by_a_proof() {
+    let t = setup();
+    let o = offer(&t);
+    t.ramp.set_optimistic(&o, &3_600);
+    let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &(10 * USDC_UNIT), &None, &None);
+    t.ramp.claim_paid(&t.buyer, &i);
+    t.ramp.dispute(&t.seller, &i);
+    assert_eq!(code(t.ramp.try_finalize(&i)), Error::Disputed as u32);
+    t.ramp.fulfill(&i, &paid(&t, i, "late"));
+    assert_eq!(t.usdc.balance(&t.buyer), net(10 * USDC_UNIT));
+}
