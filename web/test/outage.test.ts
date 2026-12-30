@@ -26,6 +26,10 @@ test("the treasury's address is remembered: a server that starts during a Fystac
 });
 
 test("a country Gaian has switched off is named in plain words", async (t) => {
-  t.mock.method(globalThis, "fetch", async () => Response.json({ error: { message: "No PSP enabled for BR" } }, { status: 400 }));
-  await assert.rejects(call("POST", "/api/v2/quote", {}), /cannot pay QR codes in BR right now/);
+  let message = "";
+  t.mock.method(globalThis, "fetch", async () => Response.json({ error: { message } }, { status: 400 }));
+  for ([message] of [["No PSP enabled for BR"], ["Payments are temporarily unavailable for this destination"]])
+    await assert.rejects(call("POST", "/api/v2/quote", { country: "BR" }), /cannot pay QR codes in BR right now/);
+  message = "invalid QR";
+  await assert.rejects(call("POST", "/api/v2/quote", { country: "BR" }), /Gaian \/api\/v2\/quote: invalid QR/);
 });
