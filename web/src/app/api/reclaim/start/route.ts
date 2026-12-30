@@ -4,23 +4,23 @@
 // callback subscription (registered once in Reclaim Builder).
 import { StrKey } from "@stellar/stellar-sdk";
 import { fail, ipOf, isAccount, json, limited, originOf } from "@/lib/http";
-import { escrowContext, railOf } from "@/lib/escrow";
-import { readClient } from "@/lib/ramp";
+import { escrowContext, railOf, termsOf } from "@/lib/escrow";
 import { intentView } from "@/lib/relay";
 
 const BUILDER = "https://build.reclaimprotocol.org";
 
 export async function POST(req: Request) {
-  const { intentId, escrow, seller } = await req.json();
-  // an order (contextMessage = intent id) or a Trustless Work escrow (contextMessage = "<escrow>:<seller>")
+  const { intentId, escrow, seller, index } = await req.json();
+  // an order (contextMessage = intent id) or a Trustless Work escrow (contextMessage = "<escrow>:<seller>", and ":<index>" for one tranche)
   let rail: string | null, context: string;
   if (await limited(`rcs:${ipOf(req)}`, 20, 3600)) return fail("too many verification sessions from here: try again later", 429);
   if (escrow) {
     if (!StrKey.isValidContract(String(escrow)) || !isAccount(seller)) return fail("pass escrow and seller");
-    const terms = (await (await readClient()).escrow({ seller, escrow })).result;
+    if (index !== undefined && !(Number.isInteger(index) && index >= 0)) return fail("index must be a tranche number");
+    const terms = await termsOf(seller, String(escrow), index);
     if (!terms) return fail("this escrow has no terms registered on Titian");
     rail = await railOf(terms);
-    context = escrowContext(String(escrow), seller);
+    context = escrowContext(String(escrow), seller, index);
   } else {
     const i = await intentView(Number(intentId));
     rail = i.provider;

@@ -9,18 +9,20 @@
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { anchorKeypair, verifyJwt } from "@/lib/anchor";
 import { fmtFiat } from "@/lib/config";
-import { arbiterOf, consistency, railOf, resolveByContract, settleEscrow, settleMilestone } from "@/lib/escrow";
+import { arbiterOf, consistency, isMulti, partOf, partsOf, railOf, resolveByContract, settleEscrow, termsOf } from "@/lib/escrow";
 import { fail, ipOf, isAccount, json, limited } from "@/lib/http";
-import { keyClient, listOffers, readClient, type Offer } from "@/lib/ramp";
+import { keyClient, listOffers, type Offer } from "@/lib/ramp";
 import { contractError, hasUsdcTrustline } from "@/lib/relay";
 import { openPayee, payeeHash } from "@/lib/seal";
-import { build, deployPayload, disputeEscrow, escrowState, fundPayload, openEscrow, openMilestones, payeeFromTerms, submit, termsText } from "@/lib/tw";
+import { build, deployPartsPayload, deployPayload, disputeEscrow, disputeMilestone, escrowState, fundPayload, openEscrow, openMilestones, payeeFromTerms, splitUsdc, submit, termsText } from "@/lib/tw";
 
 /** Unpaid this long, an escrow goes back to its seller (the contract enforces the same 24 hours). */
 export const maxDuration = 120;
 export const REFUND_AFTER = 24 * 3600;
 const DEMO_MAX = 10; // the demo seller's own wallet funds each demo escrow
 const demoSeller = () => Keypair.fromSecret(process.env.SELLER_EUR_SECRET!);
+// which tranche of a multi-release escrow a request names, if any
+const indexOf = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) < 10 ? Number(v) : NaN);
 const isContract = (a: unknown): a is string => typeof a === "string" && StrKey.isValidContract(a);
 
 // same price the offer quotes now (oracle + premium), rounded up to the cent
@@ -34,18 +36,22 @@ export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   const escrow = q.get("escrow"), seller = q.get("seller");
   if (!isContract(escrow) || !isAccount(seller)) return fail("pass escrow=C… and seller=G…");
-  const [st, terms] = await Promise.all([escrowState(escrow), (await readClient()).escrow({ seller, escrow }).then((r) => r.result)]);
+  const full = await escrowState(escrow), at = indexOf(q.get("index")) ?? 0;
+  const st = full && partOf(full, at);
   if (!st || st.signer !== seller) return fail("no Trustless Work escrow by this seller", 404);
+  const terms = await termsOf(seller, escrow, isMulti(full) ? at : undefined);
   return json({
     escrow,
     seller,
     title: st.title,
     terms: st.description,
     payee: payeeFromTerms(st.description ?? ""),
-    usdc: st.amount,
+    usdc: isMulti(full) ? st.milestones![0].amount : st.amount,
+    parts: partsOf(full),
     balance: st.balance,
     receiver: st.roles?.receiver,
     released: !!st.flags?.released,
+    resolved: !!st.flags?.resolved,
     disputed: !!st.flags?.disputed,
     rail: terms ? await railOf(terms) : null,
     refundableAt: terms ? Number(terms.created) + REFUND_AFTER : null,
@@ -67,14 +73,18 @@ export async function POST(req: Request) {
       if (!o) return fail("pick one of your own offers: its rail, payee and price set the terms");
       // the payee written into the escrow must be the one the offer pins, or no proof could match
       if (!payee || !payeeHash(String(payee)).equals(Buffer.from(o.payee_hash))) return fail("that is not the payee your offer was listed with");
-      const fiatDue = fiatFor(usdc, o);
-      const terms = termsText(fmtFiat(fiatDue), o.currency, String(payee));
-      const xdr = await build("/deployer/single-release", deployPayload({ seller, buyer, usdc, title: `Titian large order: ${usdc} USDC`, terms, ...(await parties()) }));
-      return json({ xdr, fiatDue: fiatDue.toString(), currency: o.currency, provider: o.provider, payeeHash: Buffer.from(o.payee_hash).toString("hex") });
+      const parts = b.tranches ? splitUsdc(usdc) : [usdc];
+      if (parts.length > 1 && usdc < 2) return fail("two tranches need at least 2 USDC");
+      const fiatDue = parts.map((u) => fiatFor(u, o));
+      const tranches = parts.map((u, k) => ({ usdc: u, terms: termsText(fmtFiat(fiatDue[k]), o.currency, String(payee)) }));
+      const xdr = parts.length > 1
+        ? await build("/deployer/multi-release", deployPartsPayload({ seller, buyer, title: `Titian large order: ${usdc} USDC in two tranches`, tranches, ...(await parties()) }))
+        : await build("/deployer/single-release", deployPayload({ seller, buyer, usdc, title: `Titian large order: ${usdc} USDC`, terms: tranches[0].terms, ...(await parties()) }));
+      return json({ xdr, fiatDue: fiatDue.map(String), currency: o.currency, provider: o.provider, payeeHash: Buffer.from(o.payee_hash).toString("hex") });
     }
     if (b.action === "build-fund") {
       if (!isContract(b.contractId) || !isAccount(b.seller)) return fail("pass contractId and seller");
-      return json({ xdr: await build("/escrow/single-release/fund-escrow", fundPayload(b.contractId, b.seller, Number(b.usdc))) });
+      return json({ xdr: await build(`/escrow/${b.tranches ? "multi" : "single"}-release/fund-escrow`, fundPayload(b.contractId, b.seller, Number(b.usdc))) });
     }
     if (b.action === "submit") {
       if (await limited(`tws:${ipOf(req)}`, 30, 3600)) return fail("too many transactions from here: try again later", 429);
@@ -89,15 +99,16 @@ export async function POST(req: Request) {
       if (!s || s.sub !== b.seller) return fail("sign in as the seller of this escrow", 403);
       if (!isContract(b.escrow) || !isAccount(b.seller)) return fail("pass escrow and seller");
       if (await limited(`twr:${ipOf(req)}`, 5, 3600)) return fail("too many requests from here: try again later", 429);
-      const st = await escrowState(b.escrow);
-      const terms = (await (await readClient()).escrow({ seller: b.seller, escrow: b.escrow })).result;
+      const full = await escrowState(b.escrow), index = indexOf(b.index);
+      const st = full && isMulti(full) === (index !== undefined) ? partOf(full, index ?? 0) : null;
+      const terms = st && await termsOf(b.seller, b.escrow, index);
       if (!st || st.signer !== b.seller || !terms) return fail("not a Titian escrow of this seller", 404);
       if (st.flags?.released || st.flags?.resolved) return fail("already released or refunded");
       if (terms.paid) return fail("the buyer's transfer is proven: this escrow goes to the buyer");
       if (Date.now() / 1000 < Number(terms.created) + REFUND_AFTER) return fail("the buyer still has time to pay: try again after 24 hours");
       // frozen already (an earlier try stopped half way): go straight to the resolution
-      const disputeTx = st.flags?.disputed ? undefined : (await disputeEscrow(b.escrow, anchorKeypair())).hash;
-      const resolveTx = await resolveByContract(b.seller, b.escrow);
+      const disputeTx = st.flags?.disputed ? undefined : (await (index === undefined ? disputeEscrow(b.escrow, anchorKeypair()) : disputeMilestone(b.escrow, index, anchorKeypair()))).hash;
+      const resolveTx = await resolveByContract(b.seller, b.escrow, index);
       return json({ ok: true, disputeTx, resolveTx });
     }
 
@@ -138,11 +149,8 @@ export async function POST(req: Request) {
     if (b.action === "prove") {
       // each prove costs the anchor up to four transactions
       if ((await limited(`twp:${t.sub}`, 10, 3600)) || (await limited(`twpi:${ipOf(req)}`, 10, 3600))) return fail("too many proofs from this account: try again later", 429);
-      if (b.index !== undefined) {
-        if (!isContract(b.escrow) || ![0, 1].includes(b.index)) return fail("pass escrow and index 0 or 1");
-        return json({ ok: true, ...(await settleMilestone(b.escrow, b.index, t.sub)) });
-      }
-      return json({ ok: true, ...(await settleEscrow(String(b.escrow ?? ""), { receiver: t.sub })) });
+      if (!isContract(b.escrow)) return fail("pass escrow=C…");
+      return json({ ok: true, ...(await settleEscrow(b.escrow, { index: indexOf(b.index), receiver: t.sub })) });
     }
     return fail("unknown action");
   } catch (e) {

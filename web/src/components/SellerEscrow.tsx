@@ -1,7 +1,7 @@
 "use client";
 // A seller opens a Trustless Work escrow for one large order from their own wallet: the wallet
-// signs the deploy and the funding (built by the Trustless Work API), then registers the
-// bank-transfer terms on the Titian contract. The buyer gets a link to prove and release.
+// signs the deploy (built by the Trustless Work API), registers the bank-transfer terms on the
+// Titian contract, then signs the funding. The buyer gets a link to prove and release.
 import { useState } from "react";
 import { EXPERT } from "@/lib/config";
 import { walletClient } from "@/lib/ramp";
@@ -22,6 +22,7 @@ export function SellerEscrow({ addr, offers }: { addr: string; offers: Mine[] })
   const [buyer, setBuyer] = useState("");
   const [usdc, setUsdc] = useState("500");
   const [payee, setPayee] = useState("");
+  const [split, setSplit] = useState(false);
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const [link, setLink] = useState<{ escrow: string; txs: string[] } | null>(null);
@@ -33,20 +34,23 @@ export function SellerEscrow({ addr, offers }: { addr: string; offers: Mine[] })
     setErr(""); setLink(null);
     try {
       setBusy("Building the escrow…");
-      const d = await api({ action: "build-deploy", seller: addr, buyer: buyer.trim(), usdc: Number(usdc), offerId, payee: payee.trim() });
+      const d = await api({ action: "build-deploy", seller: addr, buyer: buyer.trim(), usdc: Number(usdc), offerId, payee: payee.trim(), tranches: split });
       setBusy("Sign the deploy in your wallet…");
       const dep = await signSubmit(d.xdr);
       if (!dep.contractId) throw new Error("Trustless Work did not return the escrow id");
-      setBusy("Sign the funding in your wallet…");
-      const f = await api({ action: "build-fund", contractId: dep.contractId, seller: addr, usdc: Number(usdc) });
-      const fund = await signSubmit(f.xdr);
-      setBusy("Sign the terms on Titian…");
+      // terms before money: Titian can only return an unpaid escrow whose terms it knows
       const c = await walletClient(addr, (x) => signWith(addr, x));
-      const reg = await c.register_escrow({
-        seller: addr, escrow: dep.contractId, provider: d.provider, payee_hash: Buffer.from(d.payeeHash, "hex"), currency: d.currency, fiat_due: BigInt(d.fiatDue),
-      });
-      const sent = await reg.signAndSend();
-      setLink({ escrow: dep.contractId, txs: [dep.hash, fund.hash, sent.sendTransactionResponse?.hash ?? ""] });
+      const regs: string[] = [];
+      for (const [index, due] of (d.fiatDue as string[]).entries()) {
+        setBusy(`Sign the terms on Titian${split ? `, transfer ${index + 1} of ${d.fiatDue.length}` : ""}…`);
+        const t = { seller: addr, escrow: dep.contractId as string, provider: d.provider, payee_hash: Buffer.from(d.payeeHash, "hex"), currency: d.currency, fiat_due: BigInt(due) };
+        const sent = await (split ? await c.register_milestone({ ...t, index }) : await c.register_escrow(t)).signAndSend();
+        regs.push(sent.sendTransactionResponse?.hash ?? "");
+      }
+      setBusy("Sign the funding in your wallet…");
+      const f = await api({ action: "build-fund", contractId: dep.contractId, seller: addr, usdc: Number(usdc), tranches: split });
+      const fund = await signSubmit(f.xdr);
+      setLink({ escrow: dep.contractId, txs: [dep.hash, ...regs, fund.hash] });
     } catch (e) { setErr((e as Error).message); }
     setBusy("");
   }
@@ -68,10 +72,11 @@ export function SellerEscrow({ addr, offers }: { addr: string; offers: Mine[] })
       <div className="field"><label htmlFor="se-b">Buyer&apos;s Stellar account</label><input id="se-b" value={buyer} placeholder="G…" onChange={(e) => setBuyer(e.target.value)} /></div>
       <div className="field"><label htmlFor="se-u">USDC</label><input id="se-u" type="number" min={1} value={usdc} onChange={(e) => setUsdc(e.target.value)} /></div>
       <div className="field"><label htmlFor="se-p">Your payee, as listed on that offer</label><input id="se-p" value={payee} placeholder="IBAN or Pix key" onChange={(e) => setPayee(e.target.value)} /></div>
+      <label style={{ display: "flex", gap: 8, alignItems: "center" }}><input type="checkbox" checked={split} onChange={(e) => setSplit(e.target.checked)} />Two bank transfers, each releasing its own half</label>
       <button type="button" className="btn light wide mt" disabled={!!busy || !buyer || !payee} onClick={open}>{busy || "Open the escrow"}</button>
       {link && url && (
         <p className="ok" role="status">
-          Escrow funded ({link.txs.map((h, k) => <a key={h} href={`${EXPERT}/tx/${h}`} target="_blank" rel="noreferrer">{["deploy", "fund", "terms"][k]} </a>)}).
+          Escrow funded ({link.txs.map((h, k) => <a key={h} href={`${EXPERT}/tx/${h}`} target="_blank" rel="noreferrer">{k === 0 ? "deploy" : k === link.txs.length - 1 ? "fund" : "terms"} </a>)}).
           Send the buyer this link: <a href={url}>{url}</a>
         </p>
       )}

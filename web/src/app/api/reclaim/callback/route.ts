@@ -43,9 +43,9 @@ export async function POST(req: Request) {
     if (!p?.claimData || !p.signatures?.length) return fail("body is not a Reclaim proof");
     try {
       const ctx = contextOf(p), arg = toProofArg(p.claimData, p.signatures);
-      // "<escrow>:<seller>" names a Trustless Work escrow; a number names an order
-      const escrow = ctx.split(":")[0];
-      settled.push(StrKey.isValidContract(escrow) ? await settleEscrow(escrow, { proof: arg }) : await fulfill(Number(ctx), arg));
+      // "<escrow>:<seller>" names a Trustless Work escrow, ":<index>" after it one tranche; a number names an order
+      const [escrow, , index] = ctx.split(":");
+      settled.push(StrKey.isValidContract(escrow) ? await settleEscrow(escrow, { index: index === undefined ? undefined : Number(index), proof: arg }) : await fulfill(Number(ctx), arg));
     } catch (e) {
       return fail(contractError(e));
     }

@@ -12,7 +12,9 @@ import { engagementOf, escrowState, parseTerms, releaseEscrow, releaseMilestone 
 
 type Terms = { payee_hash: Buffer; currency: string; fiat_due: bigint; spec: { provider_hash: Buffer } };
 type Roles = { approver?: string; serviceProvider?: string; platformAddress?: string; releaseSigner?: string; disputeResolver?: string; receiver?: string };
-type TwState = { signer?: string; engagementId?: string; description?: string; amount?: number; balance?: number; platformFee?: number; roles?: Roles; trustline?: { address?: string }; milestones?: unknown[]; flags?: { released?: boolean } };
+type Flags = { released?: boolean; disputed?: boolean; resolved?: boolean };
+type Milestone = { description?: string; amount?: number; receiver?: string; flags?: Flags };
+type TwState = { type?: string; title?: string; signer?: string; engagementId?: string; description?: string; amount?: number; balance?: number; platformFee?: number; roles?: Roles; trustline?: { address?: string }; milestones?: Milestone[]; flags?: Flags };
 
 /** The escrow's dispute resolver: the Titian contract itself, which settles by rule (resolve_escrow), not a key. */
 export const arbiterOf = async (): Promise<string> => CONTRACT_ID;
@@ -22,10 +24,22 @@ export const arbiterOf = async (): Promise<string> => CONTRACT_ID;
  * payee, amount and currency, and the escrow funded. A seller who writes one amount into the
  * escrow and registers another would make an honest payment fail its proof.
  */
-/** What a claim for this escrow names: the escrow and the seller whose terms it pays. */
-export const escrowContext = (escrow: string, seller: string) => `${escrow}:${seller}`;
+/** What a claim for this escrow names: the escrow, the seller whose terms it pays, and the tranche if it has several. */
+export const escrowContext = (escrow: string, seller: string, index?: number) => `${escrow}:${seller}${index === undefined ? "" : `:${index}`}`;
 
 export const demoSellerKey = () => process.env.SELLER_EUR_SECRET ? Keypair.fromSecret(process.env.SELLER_EUR_SECRET).publicKey() : "";
+
+export const isMulti = (st: TwState) => st.type === "multi-release";
+export const partsOf = (st: TwState) => (isMulti(st) ? st.milestones?.length ?? 0 : 1);
+/** One tranche seen as an escrow of its own: its terms, receiver and flags, and as its amount all that the escrow must
+ *  still hold for the open tranches. A single-release escrow is its own only part. */
+export function partOf(st: TwState, index: number): TwState | null {
+  if (!isMulti(st)) return index === 0 ? st : null;
+  const m = st.milestones?.[index];
+  if (!m) return null;
+  const open = st.milestones!.filter((x) => !x.flags?.released && !x.flags?.resolved).reduce((n, x) => n + Number(x.amount), 0);
+  return { ...st, description: m.description, amount: open, flags: m.flags, roles: { ...st.roles, receiver: m.receiver }, milestones: [m] };
+}
 
 export function consistency(st: TwState, t: Terms | null, arbiter: string) {
   const d = parseTerms(st.description ?? "");
@@ -55,23 +69,31 @@ export async function railOf(t: Terms): Promise<string | null> {
   return null;
 }
 
+/** The terms a seller registered on Titian for an escrow, or for one tranche of it. */
+export async function termsOf(seller: string, escrow: string, index?: number) {
+  const c = await readClient();
+  return (index === undefined ? await c.escrow({ seller, escrow }) : await c.milestone({ seller, escrow, index })).result as (Terms & { paid?: Buffer; created: bigint }) | null;
+}
+
 /**
- * Checks the escrow is one the anchor judges, has the Titian contract verify the transfer
- * (`prove_escrow`), then marks, approves and releases it on Trustless Work. Without `proof`,
- * only the demo rail can be proven (the demo attestor signs).
+ * Checks the escrow is one the anchor judges, has the Titian contract verify the transfer, then marks, approves and
+ * releases it on Trustless Work: all of it, or with `index` that tranche and no other. Without `proof`, only the demo
+ * rail can be proven (the demo attestor signs).
  */
-export async function settleEscrow(escrow: string, o: { receiver?: string; proof?: ProofArg }) {
-  const anchor = anchorKeypair();
-  const st = await escrowState(escrow);
+export async function settleEscrow(escrow: string, o: { index?: number; receiver?: string; proof?: ProofArg }) {
+  const anchor = anchorKeypair(), { index } = o;
+  const full = await escrowState(escrow);
+  const st = full && isMulti(full) === (index !== undefined) ? partOf(full, index ?? 0) : null;
   if (!st || st.roles?.releaseSigner !== anchor.publicKey() || (o.receiver && st.roles?.receiver !== o.receiver)) {
     throw new Error("not an escrow Titian can release for you");
   }
-  if (st.flags?.released) throw new Error("this escrow is already released");
+  const what = index === undefined ? "escrow" : "tranche";
+  if (st.flags?.released || st.flags?.resolved) throw new Error(`this ${what} is already released`);
 
-  const seller: string = st.signer;
-  const terms = (await (await readClient()).escrow({ seller, escrow })).result as (Terms & { paid?: Buffer }) | null;
-  if (!terms) throw new Error("the seller has not registered this escrow's terms on Titian yet");
-  if (!allOk(consistency(st, terms, await arbiterOf()))) throw new Error("the escrow's terms on Trustless Work and on Titian do not match, or it is not funded: do not pay it");
+  const seller = st.signer!;
+  const terms = await termsOf(seller, escrow, index);
+  if (!terms) throw new Error(`the seller has not registered this ${what}'s terms on Titian yet`);
+  if (!allOk(consistency(st, terms, await arbiterOf()))) throw new Error(`the ${what}'s terms on Trustless Work and on Titian do not match, or it is not funded: do not pay it`);
   let proveTx: string | undefined;
   if (!terms.paid) {
     let p = o.proof;
@@ -80,41 +102,24 @@ export async function settleEscrow(escrow: string, o: { receiver?: string; proof
       // the anchor signs demo claims, and pays for them, only for the testnet demo seller
       if (seller !== demoSellerKey()) throw new Error("the demo bank only proves escrows of the demo seller");
       // the contract checks keccak(payee) against the registered terms, so a wrong payee fails there
-      const d = parseTerms(st.description);
+      const d = parseTerms(st.description ?? "");
       if (!d) throw new Error("could not read the payee from the escrow");
-      p = await signDemoClaim({ intentId: 0, contextMessage: escrowContext(escrow, seller), amount: fmtFiat(terms.fiat_due), currency: terms.currency, recipient: d.payee });
+      p = await signDemoClaim({ intentId: 0, contextMessage: escrowContext(escrow, seller, index), amount: fmtFiat(terms.fiat_due), currency: terms.currency, recipient: d.payee });
     }
-    const tx = await (await relayClient()).prove_escrow({ seller, escrow, p });
+    const c = await relayClient();
+    const tx = index === undefined ? await c.prove_escrow({ seller, escrow, p }) : await c.prove_milestone({ seller, escrow, index, p });
     proveTx = (await tx.signAndSend()).sendTransactionResponse?.hash;
   }
   // frozen (the seller asked for a refund): the proof is on record now, so the contract's rule
   // sends the escrow to the buyer
-  if (st.flags?.disputed) return { escrow, proveTx, resolveTx: await resolveByContract(seller, escrow) };
-  const rel = await releaseEscrow(escrow, anchor, `Titian verified the bank transfer on-chain${proveTx ? `: tx ${proveTx}` : ""}`);
-  return { escrow, proveTx, ...rel };
-}
-
-/** One tranche of a demo seller's multi-release escrow: the contract checks its own transfer
- *  (`prove_milestone`), then the anchor releases that tranche and no other. */
-export async function settleMilestone(escrow: string, index: number, receiver: string) {
-  const anchor = anchorKeypair(), seller = demoSellerKey();
-  const st = await escrowState(escrow) as (TwState & { milestones?: { receiver?: string; description?: string; flags?: { released?: boolean } }[] }) | null;
-  const m = st?.milestones?.[index];
-  if (!st || !m || st.signer !== seller || st.roles?.releaseSigner !== anchor.publicKey() || m.receiver !== receiver) throw new Error("not a tranche Titian can release for you");
-  if (m.flags?.released) throw new Error("this tranche is already released");
-  const terms = (await (await readClient()).milestone({ seller, escrow, index })).result as (Terms & { paid?: Buffer }) | null;
-  const d = parseTerms(m.description ?? "");
-  if (!terms || !d || d.fiat !== fmtFiat(terms.fiat_due) || d.currency !== terms.currency) throw new Error("this tranche's terms on Trustless Work and on Titian do not match: do not pay it");
-  let proveTx: string | undefined;
-  if (!terms.paid) {
-    const p = await signDemoClaim({ intentId: 0, contextMessage: `${escrowContext(escrow, seller)}:${index}`, amount: d.fiat, currency: d.currency, recipient: d.payee });
-    proveTx = (await (await (await relayClient()).prove_milestone({ seller, escrow, index, p })).signAndSend()).sendTransactionResponse?.hash;
-  }
-  return { escrow, proveTx, ...(await releaseMilestone(escrow, index, anchor, `Titian verified this tranche's bank transfer on-chain${proveTx ? `: tx ${proveTx}` : ""}`)) };
+  if (st.flags?.disputed) return { escrow, proveTx, resolveTx: await resolveByContract(seller, escrow, index) };
+  const evidence = `Titian verified the bank transfer on-chain${proveTx ? `: tx ${proveTx}` : ""}`;
+  return { escrow, proveTx, ...(await (index === undefined ? releaseEscrow(escrow, anchor, evidence) : releaseMilestone(escrow, index, anchor, evidence))) };
 }
 
 /** Asks the Titian contract to settle a disputed escrow by its rule. Permissionless; the anchor pays the fee. */
-export async function resolveByContract(seller: string, escrow: string) {
-  const tx = await (await relayClient()).resolve_escrow({ seller, escrow });
+export async function resolveByContract(seller: string, escrow: string, index?: number) {
+  const c = await relayClient();
+  const tx = index === undefined ? await c.resolve_escrow({ seller, escrow }) : await c.resolve_milestone({ seller, escrow, index });
   return (await tx.signAndSend()).sendTransactionResponse?.hash;
 }

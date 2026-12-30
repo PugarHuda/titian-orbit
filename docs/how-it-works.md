@@ -121,8 +121,9 @@ and Titian becomes the escrow's judge:
 | approver, service provider, release signer, platform | the Titian anchor | acts only after the contract checked the transfer |
 | dispute resolver | **the Titian contract itself** | settles a frozen escrow by rule (`resolve_escrow`), so no key decides |
 
-1. The seller deploys and funds the escrow through the Trustless Work API, then calls `register_escrow` on the
-   Titian contract with the payment terms: rail, keccak(payee), currency and fiat due. The terms are keyed by the
+1. The seller deploys the escrow through the Trustless Work API, calls `register_escrow` on the Titian contract with
+   the payment terms (rail, keccak(payee), currency and fiat due), and funds it last: Titian can only return an unpaid
+   escrow whose terms it knows, so a wallet that stops half way has locked nothing. The terms are keyed by the
    seller, so nobody can register an escrow before its seller does. The escrow's `engagementId` is
    `titian:<seller>`, fixed at deploy, so the escrow itself names the seller a refund may go to.
 2. The buyer pays by bank transfer and makes the claim with **`<escrow id>:<seller>` as `contextMessage`**, so a
@@ -154,7 +155,10 @@ Safeguards around the escrow:
 
 Two ways in. On the buy card after signing in, "Large order? Lock it in a Trustless Work escrow" opens one from the
 demo seller (testnet, up to 10 USDC, demo bank). On `/sell`, "Large order for one buyer" has **your own wallet** sign
-the deploy, the funding and `register_escrow`, then gives you the buyer's link. Code: `web/src/lib/tw.ts`,
+the deploy, `register_escrow` and the funding, then gives you the buyer's link. Either way the order can be split into
+two bank transfers: a multi-release escrow, `register_milestone` for each half, and a page that checks, proves, releases
+and refunds each half on its own (its claim names `<escrow>:<seller>:<index>`). Run on testnet through the API's code with
+`node web/scripts/tw-seller-tranches.ts`. Code: `web/src/lib/tw.ts`,
 `web/src/lib/escrow.ts`, `web/src/app/api/escrow/route.ts`. Test: `proves_payments_for_trustless_work_escrows`.
 
 ### Getting started without XLM

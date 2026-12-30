@@ -93,6 +93,25 @@ export const deployPayload = (o: { seller: string; anchor: string; arbiter: stri
   trustline: { symbol: "USDC", address: USDC_ISSUER },
 });
 
+/** A large order in two bank transfers: whole cents of USDC, the odd one in the first. */
+export function splitUsdc(usdc: number) {
+  const cents = Math.round(usdc * 100), second = Math.floor(cents / 2);
+  return [(cents - second) / 100, second / 100];
+}
+
+type Tranche = { usdc: number; terms: string };
+/** A multi-release escrow whose tranches all pay the same buyer, each with its own bank transfer and proof. */
+export const deployPartsPayload = (o: { seller: string; anchor: string; arbiter: string; buyer: string; title: string; tranches: Tranche[] }) => ({
+  signer: o.seller,
+  engagementId: engagementOf(o.seller),
+  title: o.title,
+  description: `${o.tranches.length} tranches, each released once its bank transfer is proven on Titian`,
+  roles: { approver: o.anchor, serviceProvider: o.anchor, platformAddress: o.anchor, releaseSigner: o.anchor, disputeResolver: o.arbiter },
+  platformFee: 0.25,
+  milestones: o.tranches.map((t) => ({ description: t.terms, amount: t.usdc, receiver: o.buyer })),
+  trustline: { symbol: "USDC", address: USDC_ISSUER },
+});
+
 export const fundPayload = (contractId: string, seller: string, usdc: number) => ({ contractId, signer: seller, amount: usdc });
 
 /** Server-signed deploy and fund (the testnet demo seller). */
@@ -129,19 +148,9 @@ export const resolveEscrow = (contractId: string, resolver: Keypair, to: string,
 
 // ---- multi-release: one large order in tranches, each with its own bank transfer and proof ----
 
-type Tranche = { usdc: number; terms: string };
-/** Deploys and funds a multi-release escrow whose tranches all pay the same buyer. */
-export async function openMilestones(o: { seller: string; sellerKey: Keypair; anchor: string; arbiter: string; buyer: string; title: string; tranches: Tranche[] }) {
-  const deployed = await run("/deployer/multi-release", {
-    signer: o.seller,
-    engagementId: engagementOf(o.seller),
-    title: o.title,
-    description: `${o.tranches.length} tranches, each released once its bank transfer is proven on Titian`,
-    roles: { approver: o.anchor, serviceProvider: o.anchor, platformAddress: o.anchor, releaseSigner: o.anchor, disputeResolver: o.arbiter },
-    platformFee: 0.25,
-    milestones: o.tranches.map((t) => ({ description: t.terms, amount: t.usdc, receiver: o.buyer })),
-    trustline: { symbol: "USDC", address: USDC_ISSUER },
-  }, o.sellerKey);
+/** Server-signed deploy and fund of `deployPartsPayload`. */
+export async function openMilestones(o: Parameters<typeof deployPartsPayload>[0] & { sellerKey: Keypair }) {
+  const deployed = await run("/deployer/multi-release", deployPartsPayload(o), o.sellerKey);
   if (!deployed.contractId) throw new Error("Trustless Work did not return the escrow contract id");
   const funded = await run("/escrow/multi-release/fund-escrow", fundPayload(deployed.contractId, o.seller, o.tranches.reduce((n, t) => n + t.usdc, 0)), o.sellerKey);
   return { contractId: deployed.contractId, deployTx: deployed.hash, fundTx: funded.hash };
