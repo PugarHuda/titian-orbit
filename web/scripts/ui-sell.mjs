@@ -1,5 +1,5 @@
-// The sell page, clicked through as a new seller: connect, get test USDC, list PayPal dollars for first-time buyers, see the
-// offer marked on /buy, back another seller on /back, close the offer again. The wallet is a stand-in that answers the extension's own messages
+// The sell page, clicked through as a new seller: connect, get test USDC, list PayPal dollars for first-time buyers, open a
+// two-transfer escrow for one buyer, see the offer marked on /buy, back another seller on /back, close the offer again. The wallet is a stand-in that answers the extension's own messages
 // (@stellar/freighter-api), so nobody has to click. usage: node scripts/ui-sell.mjs <site>   (needs playwright)
 import assert from "node:assert/strict";
 import { Keypair, TransactionBuilder, Networks, hash } from "@stellar/stellar-sdk";
@@ -50,6 +50,23 @@ try {
   await page.getByRole("button", { name: "Set the price" }).click();
   await page.getByText(/now sells at the oracle rate \+0\.5%/).waitFor({ timeout: 60_000 });
   console.log("sell: a price manager moved the price, and could not go under the floor");
+  // a large order in two bank transfers: five wallet signatures, then the page its buyer gets
+  await page.getByText("Large order for one buyer: Trustless Work escrow").click();
+  await page.getByLabel("Buyer's Stellar account").fill(offers.find((o) => o.seller !== kp.publicKey()).seller);
+  await page.locator("#se-u").fill("2.01");
+  await page.getByLabel(/^Your payee, as listed/).fill("seller-check@titian.invalid");
+  await page.getByLabel(/^Two bank transfers/).check();
+  await page.getByRole("button", { name: "Open the escrow" }).click();
+  await page.getByText(/^Escrow funded/).waitFor({ timeout: 180_000 });
+  const order = await ctx.newPage();
+  await order.goto(await page.locator('a[href*="/escrow/C"]').getAttribute("href"));
+  for (const [n, usdc] of [[1, "1.01"], [2, "1"]]) {
+    await order.getByRole("button", { name: `Transfer ${n} of 2` }).click({ timeout: 60_000 });
+    await order.getByText(`2.01 USDC, ${usdc} of it for this transfer`).waitFor({ timeout: 60_000 });
+    assert.equal(await order.locator(".checks li.no").count(), 0, `transfer ${n} is safe to pay`);
+    assert.equal(await order.locator(".checks li.yes").count(), 6);
+  }
+  console.log("sell: 2.01 USDC locked for one buyer, released in two bank transfers");
   const buy = await ctx.newPage();
   await buy.goto(`${base}/buy`);
   await buy.getByRole("button", { name: "Pay in USD" }).click({ timeout: 30_000 });
