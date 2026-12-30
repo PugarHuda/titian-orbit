@@ -1,7 +1,7 @@
 // Gaian (https://developer.gaian.network): the cash-out when no Titian buyer is around. A Stellar
 // wallet pays a local QR code (PIX, VietQR, …) in USDC and the beneficiary receives fiat. The
 // sandbox settles on Stellar testnet with Circle's testnet USDC and simulates the payout.
-import { createHmac, randomUUID } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { kv } from "./http.ts";
 
 const BASE = process.env.GAIAN_BASE ?? "https://sandbox.gaian.network";
@@ -72,9 +72,26 @@ async function once<T>(method: "GET" | "POST", path: string, data: Record<string
     const why = j.error?.message ?? j.message ?? r.status;
     // the sandbox drops a country for days at a time (Brazil 25 to 29 December 2026, then Indonesia)
     const off = /no psp enabled|temporarily unavailable for this destination/i.test(String(why));
+    if (off && typeof data?.country === "string") await kv([["SET", offKey(data.country), "1", "EX", "1800"]]);
     throw new Error(off ? `Gaian cannot pay QR codes in ${data?.country ?? "this country"} right now. Another country may still work` : `Gaian ${path}: ${why}`);
   }
+  if (p === "/api/v2/quote" && typeof data?.country === "string") await kv([["DEL", offKey(data.country)]]);
   return (j.data ?? j) as T;
+}
+
+const offKey = (country: string) => `titian:gaian:off:${country}`;
+/** Markets Gaian refused in the last half hour, learned from its own answers: shown before someone picks one. */
+export async function countriesOff(): Promise<string[]> {
+  const cs = Object.keys(MARKETS), r = (await kv([["MGET", ...cs.map(offKey)]]))?.[0] as (string | null)[] | undefined;
+  return cs.filter((_, k) => r?.[k] != null);
+}
+
+/** Whether a webhook delivery is Gaian's: `sha256=` HMAC of `timestamp.rawBody`, at most five minutes old. */
+export function webhookOk(raw: string, timestamp: string, signature: string, now = Date.now() / 1000) {
+  const secret = process.env.GAIAN_WEBHOOK_SECRET;
+  if (!secret || !(Math.abs(now - Number(timestamp)) <= 300)) return false;
+  const want = Buffer.from("sha256=" + createHmac("sha256", secret).update(`${timestamp}.${raw}`).digest("hex")), got = Buffer.from(signature);
+  return want.length === got.length && timingSafeEqual(want, got);
 }
 
 /** One Gaian user per Stellar account, with its wallet linked. In the sandbox it gets Gaian's test
@@ -128,13 +145,17 @@ export async function orderQr(account: string, qr: string, amount: number, count
   return { orderId: o.orderId, xdr: o.encodedTransaction, memo: o.memo, usdc: o.settlementAmount, fiat: q.fiatAmount, fiatCurrency: q.fiatCurrency, feeUsd: q.protocolFeeUsd, expiresAt: o.expiresAt };
 }
 
+/** Gaian's final states in which the QR was not paid. */
+export const UNPAID = ["failed", "refunded", "cancelled", "expired"];
+export const orderStatus = (orderId: string) => call<{ status: number | string; statusLabel: string }>("GET", `/api/v2/orders/${encodeURIComponent(orderId)}`);
+
 /** Tells Gaian the payment landed, then follows the order to a final state (about 10 s). */
 export async function settleQr(orderId: string, transactionHash: string) {
   await call("POST", `/api/v2/orders/${encodeURIComponent(orderId)}/verify`, { transactionHash });
   let last = { status: 0 as number | string, statusLabel: "verified" };
   for (let n = 0; n < 10; n++) {
-    last = await call<typeof last>("GET", `/api/v2/orders/${encodeURIComponent(orderId)}`);
-    if (["completed", "failed", "refunded"].includes(String(last.statusLabel))) break;
+    last = await orderStatus(orderId);
+    if (["completed", ...UNPAID].includes(String(last.statusLabel))) break;
     await new Promise((r) => setTimeout(r, 2000));
   }
   return last;

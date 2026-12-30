@@ -8,7 +8,7 @@ import { useT } from "./Lang";
 
 type Order = { intentId: number; recipient: string; caller: string; seller: string; amount: string; fiatDue: string; currency: string; rail: string; created: number; expires: number };
 type Ruling = { toBuyer: boolean; at: number; appellant: string | null; bond: number };
-type Detail = { evidence: { by: string; note: string; at: number }[]; votes: { buyer: string[]; seller: string[] }; panel: string[]; ruling: Ruling | null };
+type Detail = { evidence: { by: string; note: string; at: number }[]; votes: { buyer: string[]; seller: string[] }; panel: string[]; ruling: Ruling | null; draw?: { round: number; at: number; from: number } | null };
 const APPEAL_WINDOW = 86_400;
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
@@ -124,12 +124,18 @@ export function Disputes() {
               </span>
               {d && (
                 <>
+                  {d.draw ? (
+                    <span style={{ fontSize: "0.82rem" }} role="status">
+                      {t("Drawing 3 of {n} jurors with drand round {r}, published {d}. Nobody, not even us, can know or change the draw.", { n: d.draw.from, r: d.draw.round, d: new Date(d.draw.at * 1000).toLocaleTimeString() })}
+                    </span>
+                  ) : (<>
                   <span style={{ fontSize: "0.82rem" }}>
                     {t("Revealed votes: {b} pay the buyer, {s} return to the seller; sealed votes stay hidden until the reveal ({k} of {n} decide)", { b: d.votes.buyer.length, s: d.votes.seller.length, k: Math.min(panel.k, d.panel.length), n: d.panel.length })}
                   </span>
                   <span style={{ fontSize: "0.8rem", color: "#9ba19f" }}>
                     {t("Drawn for this order:")} {d.panel.map((a) => <code key={a} style={{ marginRight: 6 }}>{short(a)}</code>)}
                   </span>
+                  </>)}
                   {d.evidence.map((x, k) => (
                     <p key={k} className="note-item"><b>{who(o, x.by)}:</b> {x.note}</p>
                   ))}
@@ -183,7 +189,7 @@ export function Disputes() {
           <li>{t("The buyer or the seller freezes the order before it expires.")}</li>
           <li>{t("Both add notes on-chain: the time they paid, a bank reference, a receipt's sha256.")}</li>
           <li>
-            {t("The contract draws 3 jurors from the staked pool, at random and in proportion to stake, never the buyer or the seller of that order and never anyone who joined in the last hour. A majority ({k} of 3) executes: pay the buyer, or return the USDC to the seller. Nothing else is possible.", { k: Math.max(panel.k, 2) })}
+            {t("The contract draws 3 jurors from the staked pool with drand, a public random beacon: the round is one nobody has seen when the dispute opens, and the contract checks its signature. Stake sets the odds; the buyer, the seller and anyone who joined in the last hour are left out. A majority ({k} of 3) executes: pay the buyer, or return the USDC to the seller. Nothing else is possible.", { k: Math.max(panel.k, 2) })}
           </li>
           <li>
             {t("Ruling for the buyer moves 10% of the order from the seller's bond ({b}% of each offer) to the buyer. If the bond is short, the insurance pool (20% of fees) pays the rest, up to what that seller's own sales paid into it, by rule: no one decides it.", { b: panel.bondBps / 100 })}

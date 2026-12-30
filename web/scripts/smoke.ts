@@ -12,6 +12,7 @@ for (const l of fs.readFileSync(new URL("../../.secrets.env", import.meta.url), 
 const { HORIZON_URL, PASSPHRASE, fmtFiat } = await import("../src/lib/config.ts");
 const { keyClient, listOffers, voteCommitment } = await import("../src/lib/ramp.ts");
 const { signDemoClaim } = await import("../src/lib/demoAttest.ts");
+const { drawJurors } = await import("../src/lib/relay.ts");
 const { openPayee, sealPayee } = await import("../src/lib/seal.ts");
 const { sponsorTrustline } = await import("../src/lib/sponsor.ts");
 
@@ -56,7 +57,8 @@ await (await anchor.dispute({ by: anchorPub, intent_id: i3 })).signAndSend();
 await (await anchor.add_evidence({ by: anchorPub, intent_id: i3, note: Buffer.from("paid 9.44 EUR at 10:02, bank ref 5521") })).signAndSend();
 console.log(`intent ${i3} disputed, evidence notes:`, (await anchor.evidence({ intent_id: i3 })).result.length);
 const before = Number((await anchor.offer({ offer_id: BigInt(offer.id) })).result.bond) / 1e7;
-// the panel was drawn at random from the staked pool; vote with the first two members we hold keys for
+// drand draws the panel from the staked pool, about 30 seconds after the dispute; vote with the first two members we hold keys for
+await drawJurors(Number(i3), 60);
 const panel: string[] = (await anchor.panel({ intent_id: i3 })).result;
 const held = Object.keys(process.env).filter((k) => k.endsWith("_SECRET")).map((k) => ({ k, kp: Keypair.fromSecret(process.env[k]!) }));
 console.log("panel drawn:", panel.map((m) => held.find((h) => h.kp.publicKey() === m)?.k ?? m).join(", "));

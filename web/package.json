@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@creit.tech/stellar-wallets-kit": "^2.8.0",
+    "@noble/curves": "^2.5.2",
     "@reclaimprotocol/js-sdk": "^5.8.3",
     "@stellar/freighter-api": "^6.0.2",
     "@stellar/stellar-sdk": "^17.5.0",

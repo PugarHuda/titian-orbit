@@ -1,6 +1,7 @@
 // Server-side relayer: the anchor key pays fees and is the `caller` of intents it opens.
 import { Horizon } from "@stellar/stellar-sdk";
 import { anchorKeypair, ntfyTopic } from "./anchor.ts";
+import { beaconSig, roundTime } from "./beacon.ts";
 import { relayClient } from "./channels.ts";
 import { HORIZON_URL, RAILS, fmtFiat } from "./config.ts";
 import type { ProofArg } from "./proof.ts";
@@ -120,6 +121,18 @@ export async function dispute(intentId: number) {
   return sent.sendTransactionResponse?.hash;
 }
 
+/** Seats the jurors of a disputed order once its drand round is out. Anyone may do this and everyone gets the same
+ *  panel; the anchor does it so nobody has to. False: nothing to draw, or the round is more than `wait` seconds away. */
+export async function drawJurors(intentId: number, wait = 0): Promise<boolean> {
+  const d = (await (await readClient()).pending_draw({ intent_id: BigInt(intentId) })).result as { round: bigint } | null | undefined;
+  if (!d) return false;
+  const left = roundTime(d.round) + 2 - Date.now() / 1000; // drand's servers have it a second or so after its time
+  if (left > wait) return false;
+  if (left > 0) await new Promise((r) => setTimeout(r, left * 1000));
+  await (await (await relayClient()).draw_jurors({ intent_id: BigInt(intentId), signature: await beaconSig(d.round) })).signAndSend();
+  return true;
+}
+
 /** The buyer says they paid, on an optimistic offer (the anchor is the intent's caller). */
 export async function claimPaid(intentId: number) {
   const c = await keyClient(process.env.ANCHOR_SECRET!);
@@ -172,6 +185,8 @@ export function contractError(e: unknown): string {
     "47": "too few price feeds agree right now (oracle quorum): try again shortly",
     "48": "the price feeds disagree with each other, so trading this currency is paused for now",
     "49": "USDC is off its 1.00 peg on the price feeds, so new orders are paused",
+    "51": "that is not the drand signature this draw waits for", "52": "the drand beacon still has time to draw these jurors",
+    "53": "new orders on this payment rail are stopped: a proof that should not exist was accepted on it", "54": "this payment rail has reached its hourly limit: try again next hour",
     "50": "a payment this account was paid out for was reversed: repay that seller to trade again",
   };
   return code ? `contract rejected: ${names[code] ?? `error #${code}`}` : m.slice(0, 300);

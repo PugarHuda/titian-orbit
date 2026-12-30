@@ -42,6 +42,8 @@ export function Cashout() {
   const [chain, setChain] = useState(false);
   const [burn, setBurn] = useState<{ to: string; usdc: string; settle: () => void } | null>(null);
   const [history, setHistory] = useState<Done[]>([]);
+  const [off, setOff] = useState<string[]>([]);
+  useEffect(() => { fetch("/api/cashout?markets").then((r) => r.json()).then((j) => setOff(j.off ?? [])).catch(() => {}); }, [err]);
   useEffect(() => { fetch("/api/treasury").then((r) => r.json()).then((j) => !j.error && setTr(j)).catch(() => {}); }, [done]);
   // the refill is the treasury's own step: follow it until Fystack's MPC signers have sent it
   useEffect(() => {
@@ -157,6 +159,7 @@ export function Cashout() {
     }
   }
 
+  const down = (c: Country) => (off.includes(c) ? ` (${t("unavailable right now")})` : "");
   const who = quote?.beneficiary as { merchantName?: string; beneficiaryName?: string; name?: string; isValid?: boolean } | undefined;
   return (
     <div className="two">
@@ -166,12 +169,13 @@ export function Cashout() {
         <div className="field">
           <label htmlFor="co-country">{t("Country")}</label>
           <select id="co-country" value={country} onChange={(e) => setCountry(e.target.value as Country)}>
-            <option value="BR">Brazil · PIX</option>
-            <option value="VN">Vietnam · VietQR</option>
-            <option value="ID">Indonesia · QRIS</option>
-            <option value="PH">Philippines · QR Ph</option>
-            <option value="TH">Thailand · PromptPay</option>
+            <option value="BR">Brazil · PIX{down("BR")}</option>
+            <option value="VN">Vietnam · VietQR{down("VN")}</option>
+            <option value="ID">Indonesia · QRIS{down("ID")}</option>
+            <option value="PH">Philippines · QR Ph{down("PH")}</option>
+            <option value="TH">Thailand · PromptPay{down("TH")}</option>
           </select>
+          {off.includes(country) && <p className="note" role="status">{t("Gaian refused this country in the last half hour. You can still try: a payment it cannot make is refunded.")}</p>}
         </div>
         <div className="field">
           <label htmlFor="co-qr">{t("QR code text (empty: {s})", { s: SAMPLE[country] })}</label>

@@ -17,7 +17,7 @@ import { anchorKeypair } from "./anchor.ts";
 import { CONTRACT_ID, HORIZON_URL, PASSPHRASE, USDC_ISSUER } from "./config.ts";
 import { FORWARDER } from "./cctp.ts";
 import { fy, fystackReady, withdraw, withdrawal } from "./fystack.ts";
-import { type Market, MARKETS, call, gaianReady, marketOf, marketsOf, orderQr, parseQr, settleQr, userFor, waitApproved } from "./gaian.ts";
+import { type Market, MARKETS, call, gaianReady, marketOf, marketsOf, orderQr, orderStatus, parseQr, settleQr, UNPAID, userFor, waitApproved } from "./gaian.ts";
 import { kv, limited } from "./http.ts";
 import { submitFresh } from "./ramp.ts";
 import { Unsure, fate } from "./submit.ts";
@@ -149,7 +149,7 @@ const uuidOf = (s: string) => { const h = createHash("sha256").update(s).digest(
 
 export async function settleCashout(memo: string, hash: string) {
   const done = (await kv([["GET", `${key(memo)}:done`]]))?.[0];
-  if (typeof done === "string") return JSON.parse(done);
+  if (typeof done === "string") return finishLate(memo, JSON.parse(done));
   const raw = (await kv([["GET", key(memo)]]))?.[0];
   if (typeof raw !== "string") throw new Error("unknown or expired cash-out: quote again");
   const p = JSON.parse(raw) as Pending;
@@ -257,7 +257,7 @@ async function noted<T>(memo: string, what: "paying" | "refunding"): Promise<T |
 
 /** A cash-out that cannot be paid out is refunded at once from the hot account (the user does not
  *  wait for anyone), and the treasury then refills the hot account under the same policy. */
-async function refund(p: Pending, memo: string, amount: string, why: string) {
+async function refund(p: Pending, memo: string, amount: string, why: string, refilled = false) {
   const kp = anchorKeypair();
   const h = new Horizon.Server(HORIZON_URL);
   // a refund sent before whose fate was unknown then: it counts if it landed, and is sent again only once it cannot
@@ -279,7 +279,7 @@ async function refund(p: Pending, memo: string, amount: string, why: string) {
   tx.sign(kp);
   const as = canTake ? "payment" : "claimable balance";
   const sent = await submitFresh(kp, tx, (t) => note(memo, "refunding", { hash: Buffer.from(t.hash()).toString("hex"), until: Number(t.timeBounds?.maxTime ?? 0), as, why }));
-  if (byMuxedId(p)) return { refunded: amount, refund: sent.hash, as, reason: why };
+  if (refilled || byMuxedId(p)) return { refunded: amount, refund: sent.hash, as, reason: why };
   const refill = await refillHot(amount, `${memo}:refund`, `Titian refill after refunding cash-out ${memo}: ${why}`.slice(0, 200));
   return { refunded: amount, refund: sent.hash, as, reason: why, refill };
 }
@@ -339,8 +339,10 @@ async function payOut(p: Pending, memo: string, hash: string) {
     return giveBack(`the QR could not be paid: ${(e as Error).message}`);
   }
   await note(memo, "paying", { o, sent });
+  // so Gaian's webhook can find this cash-out by its order
+  await kv([["SET", gaianOrderKey(o.orderId), memo, "EX", String(30 * 86400)]]);
   const gaian = await settleQr(o.orderId, sent.hash);
-  if (gaian.statusLabel === "failed" || gaian.statusLabel === "refunded") {
+  if (UNPAID.includes(String(gaian.statusLabel))) {
     // Gaian sends a failed order's USDC back to the anchor; the anchor refunds the user now
     return finish({ ...base, status: "refunded", payment: sent.hash, orderId: o.orderId, gaian, ...(await refund(p, memo, received.amount, `Gaian reported the payout ${gaian.statusLabel}`)) });
   }
@@ -348,11 +350,44 @@ async function payOut(p: Pending, memo: string, hash: string) {
   return finish({ ...base, status: gaian.statusLabel === "completed" ? "paid" : "processing", payment: sent.hash, orderId: o.orderId, usdc: o.usdc, fiat: o.fiat, fiatCurrency: o.fiatCurrency, gaian, refill });
 }
 
+const gaianOrderKey = (orderId: string) => `titian:gaian:order:${orderId}`;
+type Out = { memo: string; status: string; orderId?: string; received?: string };
+
+/** A cash-out recorded as "processing" ends when Gaian says so, however late: paid, or refunded to
+ *  the buyer once. Runs whenever anyone reads it, and when Gaian's webhook reports the order. */
+export async function finishLate(memo: string, out: Out, pay: typeof refund = refund): Promise<Out> {
+  if (out.status !== "processing" || !out.orderId) return out;
+  const gaian = await orderStatus(out.orderId).catch(() => null);
+  const unpaid = UNPAID.includes(String(gaian?.statusLabel));
+  if (!gaian || !(unpaid || gaian.statusLabel === "completed")) return out;
+  // no lock, no refund: without Redis two readers could both pay
+  if ((await kv([["SET", `${key(memo)}:late`, "1", "NX", "EX", "300"]]))?.[0] !== "OK") return out;
+  try {
+    const [done, raw] = (await kv([["GET", `${key(memo)}:done`], ["GET", key(memo)]])) ?? [];
+    if (typeof done === "string" && JSON.parse(done).status !== "processing") return JSON.parse(done);
+    if (typeof raw !== "string") return out;
+    const p = JSON.parse(raw) as Pending;
+    const next = unpaid
+      ? { ...out, status: "refunded", gaian, ...(await pay(p, memo, out.received ?? p.usdc, `Gaian reported the payout ${gaian.statusLabel}`, true)) }
+      : { ...out, status: "paid", gaian };
+    await kv([["SET", `${key(memo)}:done`, JSON.stringify(next), "EX", String(30 * 86400)]]);
+    return next;
+  } finally {
+    await kv([["DEL", `${key(memo)}:late`]]);
+  }
+}
+
+/** Gaian's webhook names an order: re-reads it from Gaian and ends the cash-out it belongs to. */
+export async function gaianOrderChanged(orderId: string) {
+  const memo = (await kv([["GET", gaianOrderKey(orderId)]]))?.[0];
+  if (typeof memo === "string") await cashoutStatus(memo);
+}
+
 /** A settled cash-out with its refill's live state (Fystack, or its withdrawal webhook). */
 export async function cashoutStatus(memo: string) {
   const raw = (await kv([["GET", `${key(memo)}:done`]]))?.[0];
   if (typeof raw !== "string") return null;
-  const out = JSON.parse(raw) as { refill?: Refill };
+  const out = (await finishLate(memo, JSON.parse(raw))) as Out & { refill?: Refill };
   if (out.refill?.id) {
     const w = await withdrawal(treasuryWallet(), out.refill.id).catch(() => null) as { withdrawal?: { status: string; tx_hash?: string }; status?: string } | null;
     const live = w?.withdrawal ?? w;
@@ -505,7 +540,7 @@ export async function qrWithdrawalStatus(id: string, memo: string, background: (
   const base = { id, kind: "withdrawal", withdraw_anchor_account: p.to, withdraw_memo: memo, withdraw_memo_type: "text", amount_in: p.usdc, amount_in_asset: `stellar:USDC:${USDC_ISSUER}`, to: p.account };
   const done = (await kv([["GET", `${key(memo)}:done`]]))?.[0];
   if (typeof done === "string") {
-    const d = JSON.parse(done) as { status: string; deposited: string; payment?: string; orderId?: string; fiat?: string; fiatCurrency?: string; refund?: string; reason?: string };
+    const d = (await finishLate(memo, JSON.parse(done))) as Out & { status: string; deposited: string; payment?: string; orderId?: string; fiat?: string; fiatCurrency?: string; refund?: string; reason?: string };
     if (d.status === "refunded") return { ...base, status: "refunded", stellar_transaction_id: d.deposited, message: d.reason, refunds: { amount_refunded: p.usdc, amount_fee: "0", payments: [{ id: d.refund, id_type: "stellar", amount: p.usdc, fee: "0" }] } };
     return { ...base, status: d.status === "paid" ? "completed" : "pending_external", stellar_transaction_id: d.deposited, external_transaction_id: d.orderId, amount_out: String(d.fiat ?? p.amount), amount_out_asset: `iso4217:${d.fiatCurrency ?? MARKETS[marketOf(p.country)].currency}`, message: `Paid the QR through Gaian (order ${d.orderId}); the anchor's Fystack treasury refills the payout float.` };
   }

@@ -9,9 +9,11 @@ for (const l of fs.readFileSync(new URL("../../.secrets.env", import.meta.url), 
   process.env[k] = v;
 }
 const { keyClient, readClient, voteCommitment } = await import("../src/lib/ramp.ts");
+const { drawJurors } = await import("../src/lib/relay.ts");
 const [intent, side, n = "1"] = process.argv.slice(2);
 const id = BigInt(intent);
 const r = await readClient();
+await drawJurors(Number(id), 60);
 const panel: string[] = (await r.panel({ intent_id: id })).result;
 const v = (await r.votes({ intent_id: id })).result;
 const voted = new Set([...v.buyer, ...v.seller]);

@@ -142,6 +142,18 @@ for (const s of sellers) {
   console.log(`offer ${result} ${s.currency} @ ${Number(price) / 1e7}${s.float ? ` (floating, +${s.float / 100}%)` : ""} by ${pub}`);
 }
 
+// the alarm: a proof that takes the /bounty offer is forged by definition, and stops new PayPal orders by itself.
+// The caps bound what a broken rail could release in an hour
+for (const [name, cap] of [["paypal", 200n], ["demo", 5_000n]]) {
+  let canary;
+  for (let id = 0n; id < (await reader.offer_count()).result; id++) {
+    const o = (await reader.offer({ offer_id: id })).result;
+    if (o.provider === name && o.max_order === 5n * 10_000_000n && o.min_order === o.max_order && !o.closed) canary = id;
+  }
+  await (await admin.set_rail_guard({ name, hourly_cap: cap * 10_000_000n, canary })).signAndSend();
+  console.log(`${name}: at most ${cap} USDC an hour${canary === undefined ? "" : `, canary offer ${canary}`}`);
+}
+
 // juror pool: the three standing arbiters and both sellers stake 10 USDC each. Disputes draw
 // 3 of them at random, never a party to the order.
 for (const secret of [env.ADMIN_SECRET, env.ARB1_SECRET, env.ARB2_SECRET, env.SELLER_EUR_SECRET, env.SELLER_BRL_SECRET]) {

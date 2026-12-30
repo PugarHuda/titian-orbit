@@ -6,13 +6,14 @@
 //   POST { action: "route", step: "prepare" | "send", memo, intentId, payout? }: bank -> QR. The buyer signs
 //        set_payout, so the escrow pays the anchor's payout account under this order's muxed id; "settle" then
 //        finds that release instead of a deposit
+//   GET  ?markets    -> { off: ["ID", …] }: countries Gaian refused in the last half hour
 //   GET  ?memo=tq-…    -> that cash-out, with its refill's live Fystack status
 //   GET  ?account=G…   -> that account's last cash-outs (its own SEP-10 session only)
 import { Address, Contract, nativeToScVal } from "@stellar/stellar-sdk";
 import { anchorKeypair, verifySession } from "@/lib/anchor";
 import { prepareCalls, sendCalls } from "@/lib/authrelay";
 import { CONTRACT_ID } from "@/lib/config";
-import { MARKETS, marketOf } from "@/lib/gaian";
+import { countriesOff, MARKETS, marketOf } from "@/lib/gaian";
 import { fail, ipOf, json } from "@/lib/http";
 import { contractError, intentView } from "@/lib/relay";
 import { bindOrder, cashoutLimited, cashoutStatus, cashoutsOf, depositWithMemo, orderAddress, quoteCashout, settleCashout, treasuryReady } from "@/lib/treasury";
@@ -21,6 +22,7 @@ export const maxDuration = 120;
 
 export async function GET(req: Request) {
   const u = new URL(req.url);
+  if (u.searchParams.has("markets")) return json({ off: await countriesOff() });
   const memo = u.searchParams.get("memo"), account = u.searchParams.get("account");
   if (memo && /^tq-[0-9a-f]{12}$/.test(memo)) {
     const s = await cashoutStatus(memo);

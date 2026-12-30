@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { Address, Contract, Keypair, Operation, SorobanDataBuilder, type Transaction, TransactionBuilder, nativeToScVal, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
+import { QUICKNET_KEY } from "../src/lib/beacon.ts";
 import { keepFunded } from "../src/lib/channels.ts";
 import { PASSPHRASE, REFLECTOR_FX, RPC_URL, USDC_SAC } from "../src/lib/config.ts";
 
@@ -51,8 +52,8 @@ if (!/^C[A-Z2-7]{55}$/.test(id)) {
   const arg = (a: string) => new Address(a).toScVal();
   const r = await send("create", Operation.createCustomContract({
     address: new Address(me), wasmHash: hash,
-    // admin, usdc, oracle, band_bps, intent_ttl
-    constructorArgs: process.argv[3] === "--plain" ? process.argv.slice(4).map(arg) : [arg(me), arg(USDC_SAC), arg(REFLECTOR_FX), nativeToScVal(300, { type: "u32" }), nativeToScVal(3600, { type: "u64" })],
+    // admin, usdc, oracle, band_bps, intent_ttl, beacon_key
+    constructorArgs: process.argv[3] === "--plain" ? process.argv.slice(4).map(arg) : [arg(me), arg(USDC_SAC), arg(REFLECTOR_FX), nativeToScVal(300, { type: "u32" }), nativeToScVal(3600, { type: "u64" }), nativeToScVal(QUICKNET_KEY)],
   }));
   id = String(scValToNative(r.returnValue!));
   console.log(`created ${id}`);
