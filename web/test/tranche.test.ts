@@ -5,7 +5,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 const anchor = Keypair.random(), seller = Keypair.random().publicKey(), buyer = Keypair.random().publicKey();
 process.env.ANCHOR_SECRET = anchor.secret();
 const { allOk, consistency, partOf, partsOf } = await import("../src/lib/escrow.ts");
-const { splitUsdc, termsText } = await import("../src/lib/tw.ts");
+const { chainFlags, splitUsdc, termsText } = await import("../src/lib/tw.ts");
 const { payeeHash } = await import("../src/lib/seal.ts");
 const { USDC_ISSUER } = await import("../src/lib/config.ts");
 
@@ -33,6 +33,16 @@ test("a tranche is funded only if the escrow still covers every open one", () =>
   assert.ok(safe(escrow([released, milestone()], { balance: 1 }), 1), "the first was paid out");
   assert.ok(!safe(escrow([milestone(), milestone()], { balance: 1 }), 0));
   assert.ok(!safe(escrow([milestone(), milestone()], { balance: 0 }), 1));
+});
+
+test("a tranche the contract sent back does not hold up the other one", () => {
+  // Trustless Work's API still called it disputed: Titian's contract resolved it without going through the API
+  const st = escrow([milestone(), milestone({ flags: { released: false, disputed: true, resolved: false } })], { balance: 1 });
+  assert.ok(!safe(st, 0));
+  const chain = { milestones: [{ flags: { released: false, disputed: false, resolved: false } }, { flags: { released: false, disputed: false, resolved: true } }] };
+  assert.ok(safe(chainFlags(st, chain), 0));
+  assert.equal(partOf(chainFlags(st, chain), 1)!.flags!.resolved, true);
+  assert.equal(chainFlags(escrow([], { flags: { disputed: true } }) as { flags?: { resolved?: boolean } }, { flags: { resolved: true } }).flags!.resolved, true, "a single-release escrow keeps its flags on itself");
 });
 
 test("a single-release escrow is its own only part", () => {

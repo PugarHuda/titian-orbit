@@ -2,7 +2,7 @@
 // which the role's key signs (a server key, or the seller's wallet) and the API submits.
 import { Keypair, Transaction, TransactionBuilder, rpc, scValToNative } from "@stellar/stellar-sdk";
 import { PASSPHRASE, RPC_URL, USDC_ISSUER } from "./config.ts";
-import { turn } from "./ramp.ts";
+import { readClient, turn } from "./ramp.ts";
 
 export const TW_API = "https://dev.api.trustlesswork.com";
 export const TW_VIEWER = "https://viewer.trustlesswork.com";
@@ -135,8 +135,18 @@ export async function escrowState(contractId: string) {
   const r = await fetch(`${TW_API}/helper/get-escrow-by-contract-ids?contractIds[]=${contractId}&validateOnChain=true`, {
     headers: { "x-api-key": process.env.TW_API_KEY! },
   });
-  return (await r.json().catch(() => null))?.[0] ?? null;
+  const st = (await r.json().catch(() => null))?.[0] ?? null;
+  if (!st?.inconsistencies?.inconsistencyFound) return st;
+  const e = (await (await readClient(contractId)).get_escrow()).result;
+  return chainFlags(st, e.unwrap?.() ?? e.value ?? e);
 }
+
+type Flagged = { flags?: object; milestones?: { flags?: object }[] };
+/** The ledger's word over the API's on what was released, frozen or resolved: Titian's contract resolves a frozen escrow
+ *  itself, and the API never hears of it. */
+export const chainFlags = <T extends Flagged>(st: T, e: Flagged): T => ({
+  ...st, ...(e.flags && { flags: e.flags }), milestones: st.milestones?.map((m, i) => ({ ...m, flags: e.milestones?.[i]?.flags ?? m.flags })),
+});
 
 /** Freezes the escrow for the dispute resolver (the anchor holds the approver role). */
 export const disputeEscrow = (contractId: string, anchor: Keypair) =>
