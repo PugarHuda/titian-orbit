@@ -18,7 +18,9 @@ async function api(body: object) {
 
 export function SellerEscrow({ addr, offers }: { addr: string; offers: Mine[] }) {
   const own = offers.filter((o) => o.expires === 0);
-  const [offerId, setOfferId] = useState(own[0]?.id ?? -1);
+  const [picked, setPicked] = useState(-1);
+  // offers load and change after this form does: an unknown pick means the first offer, which is what the list shows
+  const offerId = own.some((o) => o.id === picked) ? picked : own[0]?.id;
   const [buyer, setBuyer] = useState("");
   const [usdc, setUsdc] = useState("500");
   const [payee, setPayee] = useState("");
@@ -65,7 +67,7 @@ export function SellerEscrow({ addr, offers }: { addr: string; offers: Mine[] })
         The rail, price and payee come from the offer you pick.
       </p>
       <div className="field"><label htmlFor="se-o">Terms from offer</label>
-        <select id="se-o" value={offerId} onChange={(e) => setOfferId(Number(e.target.value))}>
+        <select id="se-o" value={offerId} onChange={(e) => setPicked(Number(e.target.value))}>
           {own.map((o) => <option key={o.id} value={o.id}>#{o.id}: {o.price.toFixed(4)} {o.currency} per USDC</option>)}
         </select>
       </div>
