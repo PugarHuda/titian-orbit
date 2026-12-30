@@ -7,7 +7,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 
 const user = Keypair.random().publicKey();
 Object.assign(process.env, { KV_REST_API_URL: "https://kv.test", KV_REST_API_TOKEN: "t", FYSTACK_TREASURY: "w1", FYSTACK_KEY: "k", GAIAN_KEY: "k", GAIAN_SECRET: "s", NEXT_PUBLIC_SITE_URL: "https://site.test", VERCEL_ENV: "production", ANCHOR_SECRET: Keypair.random().secret() });
-const { finishLate } = await import("../src/lib/treasury.ts");
+const { finishLate, sweepCashouts } = await import("../src/lib/treasury.ts");
 const { countriesOff, call, webhookOk, webhookSecret } = await import("../src/lib/gaian.ts");
 
 const memo = "tq-0123456789ab", k = `titian:cashout:${memo}`;
@@ -18,13 +18,15 @@ function world(t: { mock: { method: (o: object, m: string, f: unknown) => unknow
     return Response.json((JSON.parse(String(init!.body)) as string[][]).map(([op, key, v, ...rest]) => {
       if (op === "SET") return { result: rest.includes("NX") && store.has(key) ? null : (store.set(key, v), "OK") };
       if (op === "DEL") return { result: Number(store.delete(key)) };
+      if (op === "HGETALL") return { result: [...store].filter(([x]) => x.startsWith(`${key}/`)).flatMap(([x, y]) => [x.slice(key.length + 1), y]) };
+      if (op === "HDEL") return { result: Number(store.delete(`${key}/${v}`)) };
       if (op === "MGET") return { result: [key, v, ...rest].filter(Boolean).map((x) => store.get(x) ?? null) };
       return { result: store.get(key) ?? null };
     }));
   });
   return store;
 }
-const out = { memo, status: "processing", orderId: "order-1", received: "5.0000000" };
+const out = { memo, account: user, status: "processing", orderId: "order-1", received: "5.0000000" };
 
 test("a payout that completes late becomes paid", async (t) => {
   const store = world(t, () => Response.json({ data: { status: 10, statusLabel: "completed" } }));
@@ -45,6 +47,26 @@ for (const statusLabel of ["failed", "refunded", "cancelled", "expired"])
     assert.equal((await finishLate(memo, d, pay)).status, "refunded");
     assert.equal(sent, 1);
   });
+
+test("a payout that fails after its quote has expired is still refunded", async (t) => {
+  const store = world(t, () => Response.json({ data: { statusLabel: "failed" } }));
+  store.delete(k);
+  const next = await finishLate(memo, out, async (p) => { assert.equal(p.account, user); return { refunded: "5.0000000", refund: "ab", as: "payment", reason: "r" }; });
+  assert.equal(next.status, "refunded");
+});
+
+test("the sweep ends what nobody looked at, forgets it, and leaves the rest", async (t) => {
+  const store = world(t, () => Response.json({ data: { statusLabel: "completed" } })), open = "titian:cashouts:open";
+  store.set(`${k}:done`, JSON.stringify(out));
+  store.set(`${open}/${memo}`, "aa");
+  const busy = "tq-00000000beef"; // someone is settling this one right now
+  store.set(`${open}/${busy}`, "bb");
+  store.set(`titian:cashout:${busy}:lock`, "1");
+  assert.deepEqual(await sweepCashouts(), { open: 2, ended: 1 });
+  assert.equal(JSON.parse(store.get(`${k}:done`)!).status, "paid");
+  assert.ok(!store.has(`${open}/${memo}`) && store.has(`${open}/${busy}`));
+  assert.equal(await sweepCashouts(), null); // at most one sweep every five minutes
+});
 
 test("still processing, or Gaian unreachable: nothing changes", async (t) => {
   for (const r of [() => Response.json({ data: { statusLabel: "processing" } }), () => new Response("", { status: 503 })]) {

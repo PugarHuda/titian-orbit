@@ -146,13 +146,13 @@ export type GaianOrder = { orderId: string; xdr: string; memo?: string; usdc: st
 
 /** Quote and place an order paying `qr` (amount in the QR's fiat) from `account`'s USDC. The
  *  returned XDR is an unsigned Stellar payment, memo included, for the wallet to sign. */
-export async function orderQr(account: string, qr: string, amount: number, country: string): Promise<GaianOrder> {
+export async function orderQr(account: string, qr: string, amount: number, country: string, outcome?: string): Promise<GaianOrder> {
   const userId = await userFor(account, country);
   await waitApproved(userId, country);
   const q = await call<{ quoteId: string; fiatAmount: number; fiatCurrency: string; protocolFeeUsd: string }>("POST", "/api/v2/quote", {
     qrString: qr, amount, country, chainId: 148, settlementCurrency: "USDC", userId, fromAddress: account,
   });
-  const o = await call<{ orderId: string; encodedTransaction: string; memo?: string; settlementAmount: string; expiresAt: string }>("POST", "/api/v2/orders", { quoteId: q.quoteId });
+  const o = await call<{ orderId: string; encodedTransaction: string; memo?: string; settlementAmount: string; expiresAt: string }>("POST", "/api/v2/orders", { quoteId: q.quoteId }, outcome && SANDBOX ? { "x-sandbox-outcome": outcome } : {});
   return { orderId: o.orderId, xdr: o.encodedTransaction, memo: o.memo, usdc: o.settlementAmount, fiat: q.fiatAmount, fiatCurrency: q.fiatCurrency, feeUsd: q.protocolFeeUsd, expiresAt: o.expiresAt };
 }
 
