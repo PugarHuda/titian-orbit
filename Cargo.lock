@@ -2034,7 +2034,7 @@ dependencies = [
 
 [[package]]
 name = "titian-ramp"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "arbitrary",
  "k256",

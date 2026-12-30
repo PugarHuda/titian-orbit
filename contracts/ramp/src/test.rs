@@ -103,7 +103,7 @@ fn setup() -> T {
     StellarAssetClient::new(&env, &sac.address()).mint(&seller, &(1_000 * USDC_UNIT));
     let oracle = env.register(MockOracle, ());
     let sk = SigningKey::from_slice(&[7u8; 32]).unwrap();
-    let id = env.register(Ramp, (admin.clone(), sac.address(), oracle, 300u32, 3600u64));
+    let id = env.register(Ramp, (admin.clone(), sac.address(), oracle, 300u32, 3600u64, beacon_key(&env)));
     let ramp = RampClient::new(&env, &id);
     ramp.set_provider(&symbol_short!("wise"), &spec(&env, &[&sk], 1));
     let usdc = token::Client::new(&env, &sac.address());
@@ -321,7 +321,7 @@ fn check_real_proof(json: &str, from: &str, to: &str) {
         att[i] = u8::from_str_radix(&"244897572368eadf65bfbc5aec98d8e5443a9072"[i * 2..i * 2 + 2], 16).unwrap();
     }
     let a = Address::generate(&env);
-    let id = env.register(Ramp, (a.clone(), a.clone(), a, 300u32, 3600u64));
+    let id = env.register(Ramp, (a.clone(), a.clone(), a, 300u32, 3600u64, beacon_key(&env)));
     let att = vec![&env, BytesN::from_array(&env, &att)];
     env.as_contract(&id, || crate::verify_claims(&env, &vec![&env, p.clone()], &att, 1));
     // one changed byte in the context must break it
@@ -382,6 +382,7 @@ fn disputes_freeze_until_the_arbiter_decides() {
     assert_eq!(t.ramp.try_dispute(&stranger, &i).unwrap_err().unwrap().get_code(), Error::NotParty as u32);
     assert_eq!(t.ramp.try_commit_vote(&t.admin, &i, &BytesN::from_array(&t.env, &[0; 32])).unwrap_err().unwrap().get_code(), Error::NotDisputed as u32);
     t.ramp.dispute(&t.buyer, &i);
+    seat(&t.env, &t.ramp, i);
     // past expiry nobody can quietly cancel it
     t.env.ledger().set_timestamp(t.env.ledger().timestamp() + 7200);
     assert_eq!(t.ramp.try_cancel_intent(&i).unwrap_err().unwrap().get_code(), Error::Disputed as u32);
@@ -393,6 +394,7 @@ fn disputes_freeze_until_the_arbiter_decides() {
     // an arbiter that never rules: after the window, anyone returns it to the seller
     let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &(10 * USDC_UNIT), &None, &None);
     t.ramp.dispute(&t.buyer, &i);
+    seat(&t.env, &t.ramp, i);
     let exp = t.env.ledger().timestamp() + 3600;
     t.env.ledger().set_timestamp(exp + 7 * 86_400);
     assert!(t.ramp.try_cancel_intent(&i).is_err());
@@ -404,6 +406,7 @@ fn disputes_freeze_until_the_arbiter_decides() {
     let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &(10 * USDC_UNIT), &None, &None);
     let created = t.env.ledger().timestamp();
     t.ramp.dispute(&t.seller, &i);
+    seat(&t.env, &t.ramp, i);
     t.env.ledger().set_timestamp(created + 7200);
     let ctx = context(i, "9.30", "seller-wise-42", "EUR", "2", created * 1000);
     t.ramp.fulfill(&i, &sign(&t.env, &t.sk, &ctx, created as u32));
@@ -510,6 +513,7 @@ fn panel_votes_and_slashes_the_bond() {
     assert_eq!(t.usdc.balance(&t.seller), 895 * USDC_UNIT);
     let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &(10 * USDC_UNIT), &None, &None);
     t.ramp.dispute(&t.buyer, &i);
+    seat(&t.env, &t.ramp, i);
     vote(&t, &a1, i, true);
     assert_eq!(t.ramp.try_commit_vote(&a1, &i, &BytesN::from_array(&t.env, &[0; 32])).unwrap_err().unwrap().get_code(), Error::AlreadyVoted as u32);
     assert_eq!(t.ramp.try_commit_vote(&t.admin, &i, &BytesN::from_array(&t.env, &[0; 32])).unwrap_err().unwrap().get_code(), Error::NotArbiter as u32);
@@ -723,6 +727,7 @@ fn staked_jurors_are_drawn_for_disputes() {
     let o = offer(&t);
     let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &(10 * USDC_UNIT), &None, &None);
     t.ramp.dispute(&t.buyer, &i);
+    seat(&t.env, &t.ramp, i);
     let panel = t.ramp.panel(&i);
     // three staked jurors, never the seller in the dispute, not the admin while the pool suffices
     assert_eq!(panel.len(), 3);
@@ -1086,6 +1091,7 @@ fn optimistic_claims_settle_unless_the_seller_objects() {
     t.ramp.claim_paid(&t.buyer, &late);
     t.env.ledger().set_timestamp(made + 7_000);
     t.ramp.dispute(&t.seller, &late);
+    seat(&t.env, &t.ramp, late);
     assert_eq!(code(t.ramp.try_finalize(&late)), Error::Disputed as u32);
     vote(&t, &t.admin, late, false);
     reveal(&t, late);
@@ -1094,6 +1100,7 @@ fn optimistic_claims_settle_unless_the_seller_objects() {
     let i2 = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &(10 * USDC_UNIT), &None, &None);
     t.ramp.claim_paid(&t.buyer, &i2);
     t.ramp.dispute(&t.seller, &i2);
+    seat(&t.env, &t.ramp, i2);
     t.env.ledger().set_timestamp(start + 20_000);
     assert_eq!(code(t.ramp.try_finalize(&i2)), Error::Disputed as u32);
 }
@@ -1113,6 +1120,7 @@ fn insurance_tops_up_a_missing_bond_by_rule() {
     let before = t.usdc.balance(&t.buyer);
     let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &(10 * USDC_UNIT), &None, &None);
     t.ramp.dispute(&t.buyer, &i);
+    seat(&t.env, &t.ramp, i);
     vote(&t, &a1, i, true);
     vote(&t, &a2, i, true);
     reveal(&t, i);
@@ -1134,6 +1142,7 @@ fn large_dispute(t: &T) -> (u64, u64, [Address; 6]) {
     let o = offer(&t);
     let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &(100 * USDC_UNIT), &None, &None);
     t.ramp.dispute(&t.buyer, &i);
+    seat(&t.env, &t.ramp, i);
     (o, i, a)
 }
 
@@ -1154,6 +1163,7 @@ fn large_orders_can_appeal_to_a_fresh_panel() {
     assert_eq!(code(t.ramp.try_appeal(&t.seller, &i)), Error::NotParty as u32);
     StellarAssetClient::new(&t.env, &t.usdc.address).mint(&t.buyer, &(5 * USDC_UNIT));
     t.ramp.appeal(&t.buyer, &i);
+    seat(&t.env, &t.ramp, i);
     assert_eq!(t.usdc.balance(&t.buyer), 0);
     assert_eq!(code(t.ramp.try_appeal(&t.buyer, &i)), Error::AppealClosed as u32);
     // a new panel, as large, with nobody from the first one; the seller cannot dodge the
@@ -1188,6 +1198,7 @@ fn colluding_pairs_cannot_drain_the_insurance_pool() {
     let puppet = Address::generate(&t.env);
     let i2 = t.ramp.signal_intent(&puppet, &puppet, &o2, &(10 * USDC_UNIT), &None, &None);
     t.ramp.dispute(&puppet, &i2);
+    seat(&t.env, &t.ramp, i2);
     vote(&t, &a1, i2, true);
     vote(&t, &a2, i2, true);
     reveal(&t, i2);
@@ -1232,6 +1243,7 @@ fn an_overturned_first_panel_is_the_one_slashed() {
     reveal(&t, i);
     sac.mint(&t.buyer, &(5 * USDC_UNIT));
     t.ramp.appeal(&t.buyer, &i);
+    seat(&t.env, &t.ramp, i);
     let second = t.ramp.panel(&i);
     assert_eq!(second.len(), 3);
     assert!(second.iter().all(|j| !first.contains(&j)));
@@ -1257,6 +1269,7 @@ fn votes_stay_sealed_until_the_panel_has_committed() {
     let o = offer(&t);
     let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &(10 * USDC_UNIT), &None, &None);
     t.ramp.dispute(&t.buyer, &i);
+    seat(&t.env, &t.ramp, i);
     let salt = |n: u8| BytesN::from_array(&t.env, &[n; 32]);
     let c1 = t.ramp.vote_commitment(&a1, &i, &true, &salt(1));
     t.ramp.commit_vote(&a1, &i, &c1);
@@ -1284,6 +1297,7 @@ fn a_juror_who_never_commits_cannot_hold_the_panel_up() {
     let o = offer(&t);
     let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &(10 * USDC_UNIT), &None, &None);
     t.ramp.dispute(&t.buyer, &i);
+    seat(&t.env, &t.ramp, i);
     let salt = BytesN::from_array(&t.env, &[5; 32]);
     for a in [&a1, &a2] {
         let c = t.ramp.vote_commitment(a, &i, &true, &salt);
@@ -1340,6 +1354,7 @@ fn the_two_sides_can_settle_a_dispute_without_the_panel() {
     // only a disputed order is mediated, and only by its two owners
     assert_eq!(code(t.ramp.try_propose_split(&t.seller, &i, &4_000)), Error::NotDisputed as u32);
     t.ramp.dispute(&t.buyer, &i);
+    seat(&t.env, &t.ramp, i);
     let stranger = Address::generate(&t.env);
     assert_eq!(code(t.ramp.try_propose_split(&stranger, &i, &4_000)), Error::NotParty as u32);
     assert_eq!(code(t.ramp.try_propose_split(&t.seller, &i, &10_001)), Error::BadAmount as u32);
@@ -1762,4 +1777,227 @@ fn each_milestone_is_paid_proven_and_resolved_on_its_own() {
     assert_eq!(t.usdc.balance(&t.seller) - before, 25 * USDC_UNIT);
     assert_eq!(code(t.ramp.try_resolve_milestone(&t.seller, &esc, &2)), Error::NotDisputed as u32); // not frozen
     assert_eq!(code(t.ramp.try_resolve_milestone(&t.seller, &esc, &1)), Error::NotDisputed as u32); // done
+}
+
+// ---- v1.8: nobody picks their jurors ----
+
+/// A buyer who is a contract. `open` disputes its own order and reverts unless the attacker's
+/// juror sits on the panel, so a failed try costs only a network fee and can be repeated.
+#[contract]
+struct Grinder;
+#[contractimpl]
+impl Grinder {
+    pub fn open(env: Env, ramp: Address, intent: u64, friends: Vec<Address>) {
+        let r = RampClient::new(&env, &ramp);
+        r.dispute(&env.current_contract_address(), &intent);
+        let p = r.panel(&intent);
+        assert!(friends.iter().filter(|f| p.contains(f)).count() >= 2, "bad draw, revert");
+    }
+}
+
+/// `n` staked jurors, past their warm-up.
+fn pool_of(t: &T, n: u32) -> std::vec::Vec<Address> {
+    let sac = StellarAssetClient::new(&t.env, &t.usdc.address);
+    let js: std::vec::Vec<Address> = (0..n)
+        .map(|_| {
+            let a = Address::generate(&t.env);
+            sac.mint(&a, &(10 * USDC_UNIT));
+            t.ramp.join_panel(&a, &(10 * USDC_UNIT));
+            a
+        })
+        .collect();
+    t.env.ledger().set_timestamp(t.env.ledger().timestamp() + JUROR_WARMUP);
+    js
+}
+
+#[test]
+fn a_disputer_cannot_retry_until_its_friends_are_drawn() {
+    let t = setup();
+    let js = pool_of(&t, 12);
+    let g = t.env.register(Grinder, ());
+    let gc = GrinderClient::new(&t.env, &g);
+    let o = offer(&t);
+    // each pair of friends in turn, on a fresh order: how many tries until both are seated
+    let tries: std::vec::Vec<Option<u32>> = (0..6)
+        .map(|k| {
+            let i = t.ramp.signal_intent(&g, &g, &o, &(5 * USDC_UNIT), &None, &None);
+            let friends = vec![&t.env, js[2 * k].clone(), js[2 * k + 1].clone()];
+            let n = (1..=150).find(|_| gc.try_open(&t.ramp.address, &i, &friends).is_ok());
+            t.ramp.seller_release(&i);
+            n
+        })
+        .collect();
+    assert!(tries.iter().all(|n| n.is_none()), "tries until both friends (2 of 3 votes) were seated: {tries:?}");
+}
+
+/// A disputed 20 USDC order with 12 staked jurors, waiting for its beacon round.
+fn waiting() -> (T, std::vec::Vec<Address>, u64, Draw) {
+    let t = setup();
+    let js = pool_of(&t, 12);
+    let o = offer(&t);
+    let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &(20 * USDC_UNIT), &None, &None);
+    t.ramp.dispute(&t.buyer, &i);
+    let d = t.ramp.pending_draw(&i).unwrap();
+    (t, js, i, d)
+}
+
+#[test]
+fn jurors_come_from_a_beacon_round_nobody_had_seen() {
+    let (t, js, i, d) = waiting();
+    assert!(crate::beacon::published_at(d.round) >= t.env.ledger().timestamp() + 27);
+    assert!(t.ramp.panel(&i).is_empty());
+    // another round's signature, and a made-up point, are refused
+    assert_eq!(code(t.ramp.try_draw_jurors(&i, &beacon_sig(&t.env, d.round + 1))), Error::BadBeacon as u32);
+    assert!(t.ramp.try_draw_jurors(&i, &BytesN::from_array(&t.env, &[0u8; 96])).is_err());
+    t.ramp.draw_jurors(&i, &beacon_sig(&t.env, d.round));
+    let p = t.ramp.panel(&i);
+    assert_eq!(p.len(), 3);
+    // the drawn three hold a case, everyone else is free again
+    for j in &js {
+        assert_eq!(t.ramp.juror(j).unwrap().cases, p.contains(j) as u32);
+    }
+    // drawn once, for good
+    assert_eq!(code(t.ramp.try_draw_jurors(&i, &beacon_sig(&t.env, d.round))), Error::NotFound as u32);
+}
+
+#[test]
+fn the_pool_cannot_change_between_dispute_and_draw() {
+    let (t, js, i, d) = waiting();
+    // leaving could steer a draw whose beacon is already public
+    assert_eq!(code(t.ramp.try_leave_panel(&js[0])), Error::JurorBusy as u32);
+    let late = Address::generate(&t.env);
+    StellarAssetClient::new(&t.env, &t.usdc.address).mint(&late, &(500 * USDC_UNIT));
+    t.ramp.join_panel(&late, &(500 * USDC_UNIT));
+    t.env.ledger().set_timestamp(t.env.ledger().timestamp() + JUROR_WARMUP);
+    t.ramp.draw_jurors(&i, &beacon_sig(&t.env, d.round));
+    assert!(!t.ramp.panel(&i).contains(&late));
+}
+
+#[test]
+fn an_order_that_ends_before_the_draw_frees_its_jurors() {
+    let (t, js, i, _) = waiting();
+    t.ramp.seller_release(&i);
+    assert_eq!(t.ramp.pending_draw(&i), None);
+    t.ramp.leave_panel(&js[0]);
+}
+
+#[test]
+fn a_silent_beacon_falls_back_to_the_standing_arbiters_after_a_day() {
+    let (t, js, i, d) = waiting();
+    assert_eq!(code(t.ramp.try_draw_fallback(&i)), Error::DrawNotOpen as u32);
+    t.env.ledger().set_timestamp(crate::beacon::published_at(d.round) + 86_401);
+    t.ramp.draw_fallback(&i);
+    assert_eq!(t.ramp.panel(&i), vec![&t.env, t.admin.clone()]);
+    t.ramp.leave_panel(&js[0]);
+}
+
+/// drand quicknet's own key and its published round 1000.
+#[test]
+fn accepts_a_real_drand_quicknet_signature() {
+    let env = Env::default();
+    let b = |s: &str| -> std::vec::Vec<u8> { (0..s.len() / 2).map(|k| u8::from_str_radix(&s[2 * k..2 * k + 2], 16).unwrap()).collect() };
+    let pk: [u8; 192] = b("03cf0f2896adee7eb8b5f01fcad3912212c437e0073e911fb90022d3e760183c8c4b450b6a0a6c3ac6a5776a2d1064510d1fec758c921cc22b0e17e63aaf4bcb5ed66304de9cf809bd274ca73bab4af5a6e9c76a4bc09e76eae8991ef5ece45a01a714f2edb74119a2f2b0d5a7c75ba902d163700a61bc224ededd8e63aef7be1aaf8e93d7a9718b047ccddb3eb5d68b0e5db2b6bfbb01c867749cadffca88b36c24f3012ba09fc4d3022c5c37dce0f977d3adb5d183c7477c442b1f04515273").try_into().unwrap();
+    let sig: [u8; 96] = b("144679b9a59af2ec876b1a6b1ad52ea9b1615fc3982b19576350f93447cb1125e342b73a8dd2bacbe47e4b6b63ed5e3911f92e4521ef54f047b64b85fa98db2d46f0f44add1f60b93f8a0dbddd63b34f238657c2d93aed18b90bddd60a01b6d2").try_into().unwrap();
+    let (pk, sig) = (BytesN::from_array(&env, &pk), BytesN::from_array(&env, &sig));
+    assert!(crate::beacon::verify(&env, &pk, 1000, &sig));
+    assert!(!crate::beacon::verify(&env, &pk, 1001, &sig));
+    assert_eq!(crate::beacon::published_at(1000), 1_692_803_367 + 999 * 3);
+}
+
+// ---- v1.8: rail alarm, hourly cap, admin handover, price manager ----
+
+fn paid(t: &T, i: u64, pid: &str) -> Proof {
+    let it = t.ramp.intent(&i);
+    let due = format!("{}.{:02}", it.fiat_due / 100, it.fiat_due % 100);
+    sign(&t.env, &t.sk, &context(i, &due, "seller-wise-42", "EUR", pid, it.created * 1000), it.created as u32)
+}
+
+#[test]
+fn a_forged_proof_on_the_canary_stops_new_orders_on_that_rail_only() {
+    let t = setup();
+    t.ramp.set_provider(&symbol_short!("other"), &spec(&t.env, &[&t.sk], 1));
+    let (canary, o, other) = (offer(&t), offer(&t), offer_on(&t, "other"));
+    let wise = symbol_short!("wise");
+    t.ramp.set_rail_guard(&wise, &0, &Some(canary));
+    let b = Address::generate(&t.env);
+    let open = t.ramp.signal_intent(&b, &b, &o, &USDC_UNIT, &None, &None);
+    // an ordinary settlement does not trip it, nor does the canary's seller releasing by hand
+    let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &USDC_UNIT, &None, &None);
+    t.ramp.fulfill(&i, &paid(&t, i, "a"));
+    let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &canary, &USDC_UNIT, &None, &None);
+    t.ramp.seller_release(&i);
+    assert!(!t.ramp.rail_halted(&wise));
+
+    let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &canary, &USDC_UNIT, &None, &None);
+    t.ramp.fulfill(&i, &paid(&t, i, "b"));
+    assert!(t.ramp.rail_halted(&wise));
+    assert_eq!(code(t.ramp.try_signal_intent(&t.buyer, &t.buyer, &o, &USDC_UNIT, &None, &None)), Error::RailHalted as u32);
+    // other rails go on, and a buyer who already reserved is still paid for a valid proof
+    t.ramp.signal_intent(&t.buyer, &t.buyer, &other, &USDC_UNIT, &None, &None);
+    t.ramp.fulfill(&open, &paid(&t, open, "c"));
+
+    t.ramp.resume_rail(&wise);
+    let b2 = Address::generate(&t.env);
+    t.ramp.signal_intent(&b2, &b2, &o, &USDC_UNIT, &None, &None);
+}
+
+#[test]
+fn a_rail_reserves_no_more_than_its_hourly_cap() {
+    let t = setup();
+    let o = offer(&t);
+    t.ramp.set_rail_guard(&symbol_short!("wise"), &(30 * USDC_UNIT), &None);
+    let go = |amt: i128| {
+        let b = Address::generate(&t.env);
+        t.ramp.try_signal_intent(&b, &b, &o, &(amt * USDC_UNIT), &None, &None)
+    };
+    assert!(go(20).is_ok());
+    assert_eq!(code(go(11)), Error::RailCap as u32);
+    assert!(go(10).is_ok());
+    t.env.ledger().set_timestamp(t.env.ledger().timestamp() + 3_600);
+    assert!(go(11).is_ok());
+}
+
+#[test]
+fn the_admin_role_moves_to_a_new_address() {
+    let t = setup();
+    let new = Address::generate(&t.env);
+    t.ramp.set_admin(&new);
+    let signers: std::vec::Vec<_> = t.env.auths().into_iter().map(|a| a.0).collect();
+    assert!(signers.contains(&t.admin) && signers.contains(&new), "both keys sign, so a typo cannot lose the role");
+    assert_eq!(t.ramp.config().admin, new);
+}
+
+#[test]
+fn a_manager_moves_the_price_only_above_the_sellers_floor() {
+    let t = setup();
+    let o = offer(&t);
+    let m = Address::generate(&t.env);
+    assert_eq!(code(t.ramp.try_manage_premium(&o, &0)), Error::NotFound as u32);
+    t.ramp.set_manager(&o, &Some(Manager { who: m.clone(), min_premium_bps: -50 }));
+    t.ramp.manage_premium(&o, &100);
+    assert_eq!(t.env.auths()[0].0, m);
+    assert_eq!(t.ramp.offer(&o).premium_bps, Some(100));
+    assert_eq!(code(t.ramp.try_manage_premium(&o, &-51)), Error::PriceOutOfBand as u32);
+    assert_eq!(code(t.ramp.try_manage_premium(&o, &301)), Error::PriceOutOfBand as u32);
+    t.ramp.set_manager(&o, &None);
+    assert_eq!(code(t.ramp.try_manage_premium(&o, &0)), Error::NotFound as u32);
+}
+
+/// The largest pool must still open a dispute and draw within testnet's per-transaction limits
+/// (400M instructions, 200 written entries when this was written).
+#[test]
+fn a_full_pool_draws_within_network_limits() {
+    let t = setup();
+    pool_of(&t, MAX_POOL);
+    let o = offer(&t);
+    let i = t.ramp.signal_intent(&t.buyer, &t.buyer, &o, &(20 * USDC_UNIT), &None, &None);
+    t.ramp.dispute(&t.buyer, &i);
+    let a = t.env.cost_estimate().resources();
+    let sig = beacon_sig(&t.env, t.ramp.pending_draw(&i).unwrap().round);
+    t.ramp.draw_jurors(&i, &sig);
+    let b = t.env.cost_estimate().resources();
+    std::println!("dispute {a:?}\ndraw {b:?}");
+    for r in [a, b] {
+        assert!(r.instructions < 200_000_000 && r.write_entries < 100);
+    }
 }

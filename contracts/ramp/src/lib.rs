@@ -13,6 +13,7 @@
 //! buyer or back to the seller. Sellers post a bond; losing a dispute costs them part of it.
 #![no_std]
 
+mod beacon;
 mod oracle;
 mod proof;
 mod tw;
@@ -106,6 +107,14 @@ pub enum Error {
     Depegged = 49,
     /// A payment this buyer was paid out for was proven reversed, and not repaid since.
     Reversed = 50,
+    /// Not the beacon's signature for the round this draw waits for.
+    BadBeacon = 51,
+    /// The beacon still has time to deliver this draw's round.
+    DrawNotOpen = 52,
+    /// The rail's canary offer was taken with a proof that should not exist.
+    RailHalted = 53,
+    /// This order would take the rail past its hourly cap.
+    RailCap = 54,
 }
 
 /// Highest protocol fee the admin can ever set: 1%.
@@ -143,6 +152,11 @@ const JUROR_WARMUP: u64 = 3_600;
 /// Share of their stake a pool juror loses for voting against the ruling; it goes to the
 /// pool jurors who voted with it.
 const JUROR_SLASH_BPS: i128 = 1_000;
+/// A disputed order's jurors come from the first beacon round at least this far ahead of the
+/// ledger that opened it, so nobody can know the draw when they dispute.
+const DRAW_DELAY: u64 = 30;
+/// If the beacon has not been used this long after its round, the standing arbiters sit instead.
+const DRAW_FALLBACK: u64 = 86_400;
 /// Orders this large get an appeal window: a ruling executes only after APPEAL_WINDOW, and
 /// the losing side may appeal once to a fresh panel (Kleros, Bisq). Smaller orders execute at once.
 const APPEAL_MIN: i128 = 100 * USDC_UNIT;
@@ -323,6 +337,34 @@ pub struct Deposit {
     pub amount: i128,
 }
 
+/// A panel waiting for its beacon round. The jurors who may be drawn, and their weights, are fixed
+/// when the dispute opens and none of them can leave until the draw.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Draw {
+    pub round: u64,
+    pub jurors: Vec<Address>,
+    pub weights: Vec<u64>,
+}
+
+/// Who may move an offer's floating price for its seller, and the lowest premium they may set.
+/// They can touch nothing else: not the USDC, the payee or the pause.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Manager {
+    pub who: Address,
+    pub min_premium_bps: i32,
+}
+
+/// A rail's alarm. `canary`: an offer whose payee does not exist, so no honest proof can take it.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RailGuard {
+    /// Most USDC that may be reserved per clock hour. 0 = no cap.
+    pub hourly_cap: i128,
+    pub canary: Option<u64>,
+}
+
 /// A panel ruling on an order of at least APPEAL_MIN, waiting out its appeal window.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -478,6 +520,15 @@ enum Key {
     ReversalSpec(Symbol),
     /// Payment terms of one milestone of a Trustless Work multi-release escrow.
     Milestone(Address, Address, u32),
+    /// The randomness beacon's public key, fixed when the contract is deployed.
+    Beacon,
+    /// A dispute's eligible jurors, until its beacon round draws the panel.
+    Draw(u64),
+    Manager(u64),
+    RailGuard(Symbol),
+    RailHalted(Symbol),
+    /// USDC reserved on a rail: the clock hour, and the total in it.
+    RailUse(Symbol),
 }
 
 /// The payment a settled order was released for.
@@ -509,6 +560,21 @@ pub struct ReversalRepaid {
     pub intent_id: u64,
     pub by: Address,
     pub amount: i128,
+}
+
+#[contractevent]
+pub struct JurorsDrawn {
+    #[topic]
+    pub intent_id: u64,
+    pub panel: Vec<Address>,
+}
+
+/// A proof settled the rail's canary offer: its attestors or provider can no longer be trusted.
+#[contractevent]
+pub struct RailHalt {
+    #[topic]
+    pub provider: Symbol,
+    pub intent_id: u64,
 }
 
 #[contractevent]
@@ -845,6 +911,27 @@ fn rail_limit(env: &Env, c: &Config, recipient: &Address, provider: &Symbol) -> 
     (c.base_limit * (1 + fills as i128)).min(c.max_limit) * risk as i128 / 10_000
 }
 
+/// Refuses a new order on a halted rail, or past its hourly cap. The cap counts reservations, so it
+/// bounds what a broken rail could release in an hour without ever refusing a payment made.
+/// ponytail: a cancelled order still counts, so unpaid orders can use an hour's cap up; the
+/// per-buyer limit, the strikes and the anchor's gate bound that.
+fn rail_admits(env: &Env, provider: &Symbol, amount: i128) {
+    let st = env.storage().persistent();
+    if st.has(&Key::RailHalted(provider.clone())) {
+        panic_with_error!(env, Error::RailHalted);
+    }
+    let cap = st.get::<Key, RailGuard>(&Key::RailGuard(provider.clone())).map_or(0, |g| g.hourly_cap);
+    if cap == 0 {
+        return;
+    }
+    let (k, hour) = (Key::RailUse(provider.clone()), env.ledger().timestamp() / 3_600);
+    let used = st.get::<Key, (u64, i128)>(&k).filter(|u| u.0 == hour).map_or(0, |u| u.1) + amount;
+    if used > cap {
+        panic_with_error!(env, Error::RailCap);
+    }
+    save(env, &k, &(hour, used));
+}
+
 /// An order the buyer let expire, or lost to the panel. Three in a day: 24 hours off.
 fn strike(env: &Env, buyer: &Address) {
     let key = Key::Buyer(buyer.clone());
@@ -873,10 +960,6 @@ fn price_of(env: &Env, c: &Config, o: &Offer) -> i128 {
     }
 }
 
-/// Draws the panel for a dispute: up to PANEL_SIZE staked jurors at random, never a party
-/// to the order, topped up from the admin's standing arbiters if the pool is too small.
-/// Soroban's PRNG is seeded per ledger: good enough to stop parties choosing their jurors,
-/// not a VRF.
 fn count(env: &Env, f: impl FnOnce(&mut Totals)) {
     let mut t: Totals = env.storage().persistent().get(&Key::Totals).unwrap_or_default();
     f(&mut t);
@@ -915,54 +998,56 @@ fn reward_coherence(env: &Env, winners: &Vec<Address>, losers: &Vec<Address>) {
     }
 }
 
-fn draw_panel(env: &Env, c: &Config, i: &Intent, o: &Offer, exclude: &Vec<Address>) -> Vec<Address> {
-    // an appeal is heard by jurors who did not sit on the first panel
-    let is_party = |a: &Address| *a == i.caller || *a == i.recipient || *a == o.seller || exclude.contains(a);
+/// Starts a panel for a dispute, and returns how many seats it will have. Never a party to the
+/// order. With no more than PANEL_SIZE eligible staked jurors there is nothing to draw: they all
+/// sit, topped up from the admin's standing arbiters. With more, they wait for a beacon round
+/// (`draw_jurors`). The draw is not made here because the caller could look at it and revert.
+fn call_panel(env: &Env, c: &Config, intent_id: u64, i: &Intent, o: &Offer, exclude: &Vec<Address>) -> u32 {
     let pool: Vec<Address> = env.storage().persistent().get(&Key::Pool).unwrap_or(Vec::new(env));
-    let mut eligible = Vec::new(env);
     let now = env.ledger().timestamp();
-    let mut weights = Vec::new(env);
+    let (mut jurors, mut weights) = (Vec::new(env), Vec::new(env));
     for a in pool.iter() {
-        let j: Juror = load(env, &Key::Juror(a.clone()));
-        if !is_party(&a) && now >= j.since + JUROR_WARMUP {
-            // The PRNG seed differs between simulation and execution, so the jurors drawn do
-            // too. Writing every eligible entry keeps the write footprint the same either way;
-            // otherwise the real draw can write an entry the simulation only read, and fail.
-            // ponytail: one write per eligible juror, bounded by MAX_POOL. For a bigger pool,
-            // move `cases` out of Juror into the panel record.
+        let mut j: Juror = load(env, &Key::Juror(a.clone()));
+        // an appeal is heard by jurors who did not sit on the first panel
+        if !is_party(&a, i, o) && !exclude.contains(&a) && now >= j.since + JUROR_WARMUP {
+            // held until the draw: a juror who could leave could steer it
+            j.cases += 1;
             save(env, &Key::Juror(a.clone()), &j);
-            eligible.push_back(a);
+            jurors.push_back(a);
             weights.push_back(j.stake.max(1) as u64);
         }
     }
-    let mut panel = Vec::new(env);
-    // drawn in proportion to stake, so capturing a panel costs real money, not just accounts
-    while panel.len() < PANEL_SIZE && !eligible.is_empty() {
-        let total: u64 = weights.iter().sum();
-        let mut r = env.prng().gen_range::<u64>(0..total);
-        let mut k = 0u32;
-        while r >= weights.get(k).unwrap() {
-            r -= weights.get(k).unwrap();
-            k += 1;
-        }
-        let a = eligible.get(k).unwrap();
-        eligible.remove(k);
-        weights.remove(k);
-        let jk = Key::Juror(a.clone());
-        let mut j: Juror = load(env, &jk);
-        j.cases += 1;
-        save(env, &jk, &j);
-        panel.push_back(a);
+    if jurors.len() > PANEL_SIZE {
+        env.storage().persistent().remove(&Key::Panel(intent_id));
+        save(env, &Key::Draw(intent_id), &Draw { round: beacon::round_at(now + DRAW_DELAY), jurors, weights });
+        return PANEL_SIZE;
     }
+    add_arbiters(c, &mut jurors, i, o, exclude);
+    save(env, &Key::Panel(intent_id), &jurors);
+    jurors.len()
+}
+
+fn is_party(a: &Address, i: &Intent, o: &Offer) -> bool {
+    *a == i.caller || *a == i.recipient || *a == o.seller
+}
+
+fn add_arbiters(c: &Config, panel: &mut Vec<Address>, i: &Intent, o: &Offer, exclude: &Vec<Address>) {
     for a in c.arbiters.iter() {
-        if panel.len() >= PANEL_SIZE {
-            break;
-        }
-        if !is_party(&a) && !panel.contains(&a) {
+        if panel.len() < PANEL_SIZE && !is_party(&a, i, o) && !exclude.contains(&a) && !panel.contains(&a) {
             panel.push_back(a);
         }
     }
-    panel
+}
+
+/// One case fewer for each of `jurors` still in the pool.
+fn free_jurors(env: &Env, jurors: &Vec<Address>) {
+    for a in jurors.iter() {
+        let jk = Key::Juror(a);
+        if let Some(mut j) = env.storage().persistent().get::<Key, Juror>(&jk) {
+            j.cases = j.cases.saturating_sub(1);
+            save(env, &jk, &j);
+        }
+    }
 }
 
 /// Carries out a final dispute outcome. Jurors of every round are judged against it, so a
@@ -1213,13 +1298,11 @@ fn close(env: &Env, intent_id: u64, i: &Intent) {
         }
         env.storage().persistent().remove(&Key::Ruling(intent_id));
     }
-    for a in panel.iter() {
-        let jk = Key::Juror(a);
-        if let Some(mut j) = env.storage().persistent().get::<Key, Juror>(&jk) {
-            j.cases = j.cases.saturating_sub(1);
-            save(env, &jk, &j);
-        }
+    if let Some(d) = env.storage().persistent().get::<Key, Draw>(&Key::Draw(intent_id)) {
+        panel.append(&d.jurors);
+        env.storage().persistent().remove(&Key::Draw(intent_id));
     }
+    free_jurors(env, &panel);
 }
 
 fn check_band(env: &Env, c: &Config, currency: &Symbol, price_e7: i128) {
@@ -1441,7 +1524,13 @@ fn check_order(env: &Env, intent_id: u64, i: &Intent, ps: &Vec<Proof>, min_paid:
     let o: Offer = load(env, &Key::Offer(i.offer_id));
     let mut idb = [0u8; 20];
     let n = proof::write_u64(intent_id, &mut idb);
-    check_payment(env, ps, &o.spec, &idb[..n], &o.payee_hash, &o.currency, min_paid, i.created)
+    let ok = check_payment(env, ps, &o.spec, &idb[..n], &o.payee_hash, &o.currency, min_paid, i.created);
+    let guard: Option<RailGuard> = env.storage().persistent().get(&Key::RailGuard(o.provider.clone()));
+    if guard.is_some_and(|g| g.canary == Some(i.offer_id)) {
+        save(env, &Key::RailHalted(o.provider.clone()), &true);
+        RailHalt { provider: o.provider, intent_id }.publish(env);
+    }
+    ok
 }
 
 /// Keeps what a reversal of this payment would have to match.
@@ -1460,6 +1549,7 @@ impl Ramp {
         oracle: Address,
         band_bps: u32,
         intent_ttl: u64,
+        beacon_key: BytesN<192>,
     ) {
         let c = Config {
             admin: admin.clone(),
@@ -1476,6 +1566,7 @@ impl Ramp {
             max_limit: 1_000 * USDC_UNIT,
             juror_stake: 10 * USDC_UNIT,
         };
+        env.storage().instance().set(&Key::Beacon, &beacon_key);
         env.storage().instance().set(&Key::Config, &c);
     }
 
@@ -1545,6 +1636,47 @@ impl Ramp {
             panic_with_error!(&env, Error::BadAmount);
         }
         save(&env, &k, &g);
+    }
+
+    /// Hands the admin role over. Both sign, so a typo cannot lose it: this is how the role moves
+    /// to a multisig account.
+    pub fn set_admin(env: Env, new: Address) {
+        let mut c = cfg(&env);
+        c.admin.require_auth();
+        if new != c.admin {
+            new.require_auth();
+        }
+        c.admin = new;
+        env.storage().instance().set(&Key::Config, &c);
+    }
+
+    /// A rail's hourly cap on new orders and its canary offer. Neither can hold up an order that
+    /// is already open: a buyer with a valid proof is still paid.
+    pub fn set_rail_guard(env: Env, name: Symbol, hourly_cap: i128, canary: Option<u64>) {
+        cfg(&env).admin.require_auth();
+        if hourly_cap < 0 {
+            panic_with_error!(&env, Error::BadAmount);
+        }
+        if let Some(id) = canary {
+            if load::<Offer>(&env, &Key::Offer(id)).provider != name {
+                panic_with_error!(&env, Error::WrongProvider);
+            }
+        }
+        save(&env, &Key::RailGuard(name), &RailGuard { hourly_cap, canary });
+    }
+
+    /// Reopens a rail its canary halted.
+    pub fn resume_rail(env: Env, name: Symbol) {
+        cfg(&env).admin.require_auth();
+        env.storage().persistent().remove(&Key::RailHalted(name));
+    }
+
+    pub fn rail_guard(env: Env, name: Symbol) -> Option<RailGuard> {
+        env.storage().persistent().get(&Key::RailGuard(name))
+    }
+
+    pub fn rail_halted(env: Env, name: Symbol) -> bool {
+        env.storage().persistent().has(&Key::RailHalted(name))
     }
 
     pub fn set_band(env: Env, band_bps: u32, intent_ttl: u64) {
@@ -1641,6 +1773,35 @@ impl Ramp {
         save(&env, &Key::Offer(offer_id), &o);
     }
 
+    /// Lets someone else keep this offer's price current (as Peer's rate managers do), never below
+    /// the seller's floor. None takes it back.
+    pub fn set_manager(env: Env, offer_id: u64, manager: Option<Manager>) {
+        let o: Offer = load(&env, &Key::Offer(offer_id));
+        o.seller.require_auth();
+        let k = Key::Manager(offer_id);
+        match manager {
+            Some(m) => save(&env, &k, &m),
+            None => env.storage().persistent().remove(&k),
+        }
+    }
+
+    pub fn manager(env: Env, offer_id: u64) -> Option<Manager> {
+        env.storage().persistent().get(&Key::Manager(offer_id))
+    }
+
+    /// `set_premium` for the offer's manager.
+    pub fn manage_premium(env: Env, offer_id: u64, premium_bps: i32) {
+        let m: Manager = load(&env, &Key::Manager(offer_id));
+        m.who.require_auth();
+        if premium_bps < m.min_premium_bps {
+            panic_with_error!(&env, Error::PriceOutOfBand);
+        }
+        let mut o: Offer = load(&env, &Key::Offer(offer_id));
+        o.price_e7 = float_price(&env, &cfg(&env), &o.currency, premium_bps);
+        o.premium_bps = Some(premium_bps);
+        save(&env, &Key::Offer(offer_id), &o);
+    }
+
     /// Stops (or resumes) new orders on an offer while the seller is away.
     pub fn set_paused(env: Env, offer_id: u64, paused: bool) {
         let mut o: Offer = load(&env, &Key::Offer(offer_id));
@@ -1717,6 +1878,7 @@ impl Ramp {
         if amount > rail_limit(&env, &c, &recipient, &o.provider) {
             panic_with_error!(&env, Error::OverLimit);
         }
+        rail_admits(&env, &o.provider, amount);
         let br: Reputation = env.storage().persistent().get(&Key::Buyer(recipient.clone())).unwrap_or_default();
         if br.lost > 0 {
             panic_with_error!(&env, Error::Reversed);
@@ -1980,11 +2142,72 @@ impl Ramp {
         }
         i.disputed = true;
         save(&env, &Key::Intent(intent_id), &i);
-        let panel = draw_panel(&env, &cfg(&env), &i, &o, &Vec::new(&env));
-        save(&env, &Key::Panel(intent_id), &panel);
+        call_panel(&env, &cfg(&env), intent_id, &i, &o, &Vec::new(&env));
         count(&env, |t| t.disputes += 1);
         set_ref(&env, &i, intent_id, RefState::Pending);
         IntentDisputed { intent_id, by }.publish(&env);
+    }
+
+    /// Seats a waiting panel with the beacon's signature (uncompressed G1) for its round. Anyone may
+    /// call: jurors and weights were fixed by the dispute and the round has one signature, so
+    /// every caller gets the same panel. Drawn in proportion to stake, so capturing a panel costs
+    /// real money, not just accounts.
+    pub fn draw_jurors(env: Env, intent_id: u64, signature: BytesN<96>) {
+        let dk = Key::Draw(intent_id);
+        let mut d: Draw = load(&env, &dk);
+        let key: BytesN<192> = env.storage().instance().get(&Key::Beacon).unwrap();
+        if !beacon::verify(&env, &key, d.round, &signature) {
+            panic_with_error!(&env, Error::BadBeacon);
+        }
+        let mut panel = Vec::new(&env);
+        while panel.len() < PANEL_SIZE {
+            // the order and the seat are hashed in, so orders that share a round draw separately
+            let mut seed = Bytes::from(signature.clone());
+            seed.extend_from_array(&intent_id.to_be_bytes());
+            seed.push_back(panel.len() as u8);
+            let h = env.crypto().sha256(&seed).to_array();
+            let total: u64 = d.weights.iter().sum();
+            // 128 bits over a 64-bit total: the modulo bias is nil
+            let mut r = (u128::from_be_bytes(h[..16].try_into().unwrap()) % total as u128) as u64;
+            let mut k = 0u32;
+            while r >= d.weights.get_unchecked(k) {
+                r -= d.weights.get_unchecked(k);
+                k += 1;
+            }
+            panel.push_back(d.jurors.get_unchecked(k));
+            d.jurors.remove(k);
+            d.weights.remove(k);
+        }
+        free_jurors(&env, &d.jurors);
+        env.storage().persistent().remove(&dk);
+        save(&env, &Key::Panel(intent_id), &panel);
+        JurorsDrawn { intent_id, panel }.publish(&env);
+    }
+
+    /// The beacon went silent for a day: the standing arbiters sit, so a dispute never hangs on it.
+    pub fn draw_fallback(env: Env, intent_id: u64) {
+        let dk = Key::Draw(intent_id);
+        let d: Draw = load(&env, &dk);
+        if env.ledger().timestamp() <= beacon::published_at(d.round) + DRAW_FALLBACK {
+            panic_with_error!(&env, Error::DrawNotOpen);
+        }
+        let i: Intent = load(&env, &Key::Intent(intent_id));
+        let o: Offer = load(&env, &Key::Offer(i.offer_id));
+        let first: Vec<Address> = env.storage().persistent().get(&Key::FirstPanel(intent_id)).unwrap_or(Vec::new(&env));
+        let mut panel = Vec::new(&env);
+        add_arbiters(&cfg(&env), &mut panel, &i, &o, &first);
+        if panel.is_empty() {
+            panic_with_error!(&env, Error::NoPanel);
+        }
+        free_jurors(&env, &d.jurors);
+        env.storage().persistent().remove(&dk);
+        save(&env, &Key::Panel(intent_id), &panel);
+        JurorsDrawn { intent_id, panel }.publish(&env);
+    }
+
+    /// The draw a disputed order waits for, if any.
+    pub fn pending_draw(env: Env, intent_id: u64) -> Option<Draw> {
+        env.storage().persistent().get(&Key::Draw(intent_id))
     }
 
     /// A party attaches a short note to an open intent for the panel: what happened, a
@@ -2090,9 +2313,9 @@ impl Ramp {
         }
         let c = cfg(&env);
         let first: Vec<Address> = load(&env, &Key::Panel(intent_id));
-        let panel = draw_panel(&env, &c, &i, &o, &first);
+        let seats = call_panel(&env, &c, intent_id, &i, &o, &first);
         // an appeal is heard by at least as many jurors as the ruling it overturns
-        if panel.is_empty() || panel.len() < first.len() {
+        if seats == 0 || seats < first.len() {
             panic_with_error!(&env, Error::NoPanel);
         }
         let bond = i.amount * APPEAL_BOND_BPS / 10_000;
@@ -2100,7 +2323,6 @@ impl Ramp {
         let votes: Votes = load(&env, &Key::Votes(intent_id));
         save(&env, &Key::FirstVotes(intent_id), &votes);
         save(&env, &Key::FirstPanel(intent_id), &first);
-        save(&env, &Key::Panel(intent_id), &panel);
         env.storage().persistent().remove(&Key::Votes(intent_id));
         env.storage().persistent().remove(&Key::Commits(intent_id));
         env.storage().persistent().remove(&Key::CommitAt(intent_id));

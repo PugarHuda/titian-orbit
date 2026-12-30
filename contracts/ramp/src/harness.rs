@@ -221,7 +221,7 @@ impl World {
         let fx = MockReflectorClient::new(&env, &env.register(MockReflector, ()));
         let cex = MockReflectorClient::new(&env, &env.register(MockReflector, ()));
         let rs = MockRedStoneClient::new(&env, &env.register(MockRedStone, ()));
-        let id = env.register(Ramp, (admin.clone(), sac.address(), fx.address.clone(), 300u32, 3600u64));
+        let id = env.register(Ramp, (admin.clone(), sac.address(), fx.address.clone(), 300u32, 3600u64, beacon_key(&env)));
         let ramp = RampClient::new(&env, &id);
         let sk = SigningKey::from_slice(&[7u8; 32]).unwrap();
         ramp.set_provider(&Symbol::new(&env, "wise"), &spec(&env, &[&sk], 1));
@@ -398,6 +398,7 @@ impl World {
             }
             Action::Vote { intent, juror, to_buyer } => {
                 let Some(i) = self.intent(intent) else { return };
+                seat(e, r, i);
                 let panel = r.panel(&i);
                 if panel.is_empty() {
                     return;
@@ -497,4 +498,37 @@ pub fn run(data: &[u8]) -> World {
         w.check();
     }
     w
+}
+
+// ---- a drand-shaped beacon the tests hold the key of ----
+
+use soroban_sdk::crypto::bls12_381::{Bls12381Fr, Bls12381G1Affine, Bls12381G2Affine};
+
+const BEACON_SK: u32 = 424_242;
+
+fn beacon_scalar(env: &Env) -> Bls12381Fr {
+    Bls12381Fr::from_u256(U256::from_u32(env, BEACON_SK))
+}
+
+/// The public key to deploy a test ramp with.
+pub fn beacon_key(env: &Env) -> BytesN<192> {
+    let g2 = Bls12381G2Affine::from_bytes(BytesN::from_array(env, &crate::beacon::G2));
+    env.crypto().bls12_381().g2_mul(&g2, &beacon_scalar(env)).to_bytes()
+}
+
+/// The signature that beacon publishes for `round`.
+pub fn beacon_sig(env: &Env, round: u64) -> BytesN<96> {
+    let h: Bls12381G1Affine = crate::beacon::message(env, round);
+    env.crypto().bls12_381().g1_mul(&h, &beacon_scalar(env)).to_bytes()
+}
+
+/// If this order's jurors wait for a beacon round, waits it out and draws them.
+pub fn seat(env: &Env, ramp: &RampClient, intent: u64) {
+    if let Some(d) = ramp.pending_draw(&intent) {
+        let at = crate::beacon::published_at(d.round);
+        if env.ledger().timestamp() < at {
+            env.ledger().set_timestamp(at);
+        }
+        ramp.draw_jurors(&intent, &beacon_sig(env, d.round));
+    }
 }

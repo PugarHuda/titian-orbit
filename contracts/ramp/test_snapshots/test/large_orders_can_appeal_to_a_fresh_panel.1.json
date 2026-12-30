@@ -348,6 +348,7 @@
     ],
     [],
     [],
+    [],
     [
       [
         "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAOLZM",
@@ -526,6 +527,7 @@
         }
       ]
     ],
+    [],
     [],
     [],
     [],
@@ -1649,6 +1651,18 @@
                     "wasm": "95616f137b71f2524c5c1a9911d7c51abf81930f93f7a6cae2fa8967c03d14fb"
                   },
                   "storage": [
+                    {
+                      "key": {
+                        "vec": [
+                          {
+                            "symbol": "Beacon"
+                          }
+                        ]
+                      },
+                      "val": {
+                        "bytes": "0bdceb76763869330ca305cfb43fc778621e08264de9d4789c860fbb279cfbb2d524a3c9154867590f5e8cb29c6df358059b9e5562ba83a11688579cbee1e9a2478fce451d1b19007eb9f83fc0be39724417da33b6d5a6a6fad4cfa34576efdf0b87e1d20ff626a3882ef212f28da82ee9dc5f9d845871a85df7326069efd4043d2b031a900f977d2ee032500843058614d9ee94be45b0dfa470ccd719a35a2c0b97ba3a8d9f6b5c5d8fd08355a29d041b2d86a4b1b2324866ceea6b739380b9"
+                      }
+                    },
                     {
                       "key": {
                         "vec": [
