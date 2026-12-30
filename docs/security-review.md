@@ -22,7 +22,7 @@ and the contract was redeployed:
   - Large orders can be appealed to a fresh panel, and a captured first panel that is overturned loses its stake.
   - Outstaking every honest juror in both rounds is still possible with enough money, so the testnet pool is called
     out as team-run above.
-- **High, found after the deadline, fixed in [v1.8](v18.md), open in v1.7: choosing the jurors.** A disputer that is a
+- **High, found on 2026-12-30, fixed in [v1.8](v18.md), which the app runs: choosing the jurors.** A disputer that is a
   contract could revert `dispute` until its own jurors were drawn. Test: `a_disputer_cannot_retry_until_its_friends_are_drawn`.
 - **Second pass, on the appeal code itself**, all fixed and tested:
   - The insurance top-up could be drained by a colluding seller and buyer; it is now capped by the seller's own
@@ -39,7 +39,7 @@ and the contract was redeployed:
 - **Same, for liquidity griefing: a refundable buyer deposit.** `set_buyer_deposit` lets a seller ask for up to 10% of
   each order, locked while it is open, returned when it ends any other way, and paid to the seller if the buyer lets
   it expire or loses it to the panel. Test: `a_buyer_deposit_is_returned_on_payment_and_forfeited_on_expiry`.
-- **Both are live in the app's contract** (v1.7 since 2026-12-22; first shipped in v1.4). The contract has no upgrade function, by design, so v1.4 is a new
+- **Both are live in the app's contract** (v1.8 since 2026-12-30; first shipped in v1.4). The contract has no upgrade function, by design, so v1.4 is a new
   deployment: first as a test instance,
   [`CCKT5L4Q…`](https://stellar.expert/explorer/testnet/contract/CCKT5L4QIH6ES4JGHNG5MYEG4RMX5DNKCLLDGH3Y2L7WNS6ZPIM73N2V),
   then, on 2026-12-20, as the app's contract (`CAZOT6X7…`, tag `v1.4.0`). Jurors on /disputes now seal a vote (only

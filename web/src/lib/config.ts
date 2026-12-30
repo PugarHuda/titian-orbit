@@ -3,7 +3,7 @@ import { Networks } from "@stellar/stellar-sdk";
 export const RPC_URL = "https://soroban-testnet.stellar.org";
 export const HORIZON_URL = "https://horizon-testnet.stellar.org";
 export const PASSPHRASE = Networks.TESTNET;
-export const CONTRACT_ID = process.env.NEXT_PUBLIC_CONTRACT_ID || "CBHIDPNA2ZPH5YHLXFFEBHEMBR7GTCNEPKRMWNYAGIXQOQE3CTI6IJBK";
+export const CONTRACT_ID = process.env.NEXT_PUBLIC_CONTRACT_ID || "CB34DL53APIQVU3TPM3AAXO2ESZN4RQOAODGPEL7X7QZTW4TRTA3UDB7";
 // the anchor's relayer account: it submits buyer actions (reserve, dispute) for accounts that hold no XLM. Display only.
 export const ANCHOR_ACCOUNT = "GC2TA6GEYIMV3XJGR5L2XGPMSGUW7PKLJ3LQBGHQZK4LUJBDQMZLK4AU";
 export const USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
@@ -21,7 +21,7 @@ export const BOUNTY = { offer: Number(process.env.NEXT_PUBLIC_BOUNTY_OFFER || 3)
 /** Simulation only: opens an order and offers it a proof in one call, so anyone can ask the live escrow about a real proof (contracts/probe). */
 export const PROBE_ID = "CACCCMRLELJ6OMRGDFEUV555I2VQVSWQZK3S6HLBHVDSJ5EFAYR3F6HI";
 /** USDC staked behind sellers; a quarter is burned for each ruling against them (contracts/vouch). */
-export const VOUCH_ID = "CDXSX44DCEFKUK3IB5JJHBXE55OEBEGGU3BGFEICEGZZ7CZXTWAH37IC";
+export const VOUCH_ID = "CDOLAB3VC2WI4WF6BAZCK27LBFJULLGHE2NVOHAPDOYEUW647LDK4BIX";
 export const EXPERT = "https://stellar.expert/explorer/testnet";
 
 /** A seller who caps orders here and asks for no deposit is marked as good for a first order (Bisq Easy caps new trades too). */

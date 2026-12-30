@@ -13,9 +13,6 @@
 
 - **Buyer deposits on the demo offers.** Any seller can ask for one on `/sell` since v1.6. The team's demo offers do not,
   because a first-time visitor holds no USDC to put up.
-- **Trustless Work tranches for a seller's own wallet.** On `/buy` the demo seller opens an escrow in two tranches; on
-  `/sell` a seller's wallet still opens single-release escrows only. A seller gets the same staged release today by opening
-  one escrow per instalment; one escrow with tranches would save a deploy and add two wallet signatures.
 - **An Indonesian rupiah rail.** Reflector's testnet feed has no IDR price, and the contract refuses a currency it cannot
   price. Rupiah sellers are paid out by QRIS from `/cashout` instead.
 - **A reversal recipe for PayPal.** `prove_reversal` works on the demo rail. On PayPal it cannot work yet: we looked at

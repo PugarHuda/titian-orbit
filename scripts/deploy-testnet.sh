@@ -15,5 +15,5 @@ call() { stellar contract invoke --id "$1" $N --source titian-admin -- "${@:2}" 
 call "$CID" set_guard --key USDC --guard "{\"sources\":[{\"RedStone\":[\"$REDSTONE\",\"USDC\"]},{\"Reflector\":[\"$REFLECTOR_CEX\",\"USDC\"]}],\"quorum\":1,\"max_age\":86400,\"max_div_bps\":100}"
 call "$CID" set_guard --key EUR --guard "{\"sources\":[{\"Reflector\":[\"$REFLECTOR_CEX\",\"EURC\"]}],\"quorum\":2,\"max_age\":86400,\"max_div_bps\":200}"
 (cd web && node scripts/seed.mjs "$CID")
-echo "when the app points at it: stellar contract invoke --id $HOOK $N --source titian-admin -- set_escrow --escrow $CID"
+echo "when the app points at it: stellar contract invoke --id $HOOK $N --source cctp-spike -- set_escrow --escrow $CID"
 echo "NEXT_PUBLIC_CONTRACT_ID=$CID"

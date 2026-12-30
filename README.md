@@ -54,6 +54,13 @@ below was built after it, during **Stellar Hacks: Full Orbit**:
 - **A wallet with no app.** A passkey smart account (`C…`) with no XLM and no trustline, SEP-45 sign-in, a recovery key.
 - **Pay a QR code from your bank.** The USDC a bank transfer releases pays a local QR (PIX, QRIS, VietQR…) straight from
   the escrow: 4.60 EUR in, 25 BRL out, released in [`6feda47d…`](https://stellar.expert/explorer/testnet/tx/6feda47dd246fc045b544cbde115fe47c8db636fcf6cd5753d0c4e1d10457488) and paid in [`b52a0b5d…`](https://stellar.expert/explorer/testnet/tx/b52a0b5d135fe6663fa502d57d039c7daee912bb1a3aab8fb6e713f004a07fec).
+- **Contract v1.8.** Up to v1.7 a contract that raised a dispute could retry until its own jurors were drawn. We found it,
+  wrote the attack as a test, and now a [drand](https://drand.love) round nobody has seen yet draws them. Also: a rail that
+  stops itself when a forged proof takes its canary offer, an hourly cap per rail, and price managers ([docs/v18.md](docs/v18.md)).
+- **A large order in two bank transfers, from a seller's own wallet**, through a Trustless Work escrow that releases,
+  refunds and checks each half by itself ([docs/how-it-works.md](docs/how-it-works.md#large-orders-trustless-work-escrows-released-by-a-titian-proof)).
+- **An experiment: private payment proofs.** A ZK circuit that hides the payee and payment id while the contract still
+  checks the attestor's signature. Measured, not used by the app ([docs/private-proofs.md](docs/private-proofs.md)).
 - **Contract v1.7.** The rules of v1.6 with storage that costs 17 times less, made on the day testnet's rent rose past what
   one transaction can pay ([docs/roadmap.md](docs/roadmap.md#storage-rent-and-why-orders-cost-more-on-testnet-since-2026-12-22)).
 - **Contract v1.6.** Chargebacks proven on-chain that block the buyer until they repay, underpaid orders released in
@@ -105,7 +112,8 @@ Trust model, limits, disputes and remittances in detail: [docs/how-it-works.md](
 
 | Part | Status |
 |---|---|
-| Soroban escrow + on-chain proof check (v1.7.0, attested build, in the Stellar Registry) | **Real**, Stellar testnet |
+| Soroban escrow + on-chain proof check (v1.8.0, attested build, in the Stellar Registry) | **Real**, Stellar testnet |
+| Jurors drawn by a drand round, checked on-chain (BLS12-381) | **Real**, testnet; the juror pool is the team's |
 | Second oracle: USDC peg on RedStone + Reflector CEX, EUR cross-checked on Reflector's EURC pipeline | **Real**, testnet feeds |
 | Pay by bank, receive USDC on Base Sepolia or Arc (Circle CCTP v2 + forwarding service) | **Real**, testnet |
 | USDC from Arc or Base into a Stellar account (Circle CCTP v2 + Circle's CctpForwarder) | **Real**, testnet |
@@ -120,16 +128,17 @@ Trust model, limits, disputes and remittances in detail: [docs/how-it-works.md](
 | "Titian Demo Bank" rail (the one `npm run judge` uses) | **Simulated**: a test attestor key, trusted only for that rail |
 | Order book liquidity | Seeded by the team (testnet) |
 
-The proofs are zkTLS attestations (Reclaim) checked on-chain with secp256k1 recovery, **not** a ZK circuit. Known limits and
+The proofs are zkTLS attestations (Reclaim) checked on-chain with secp256k1 recovery, **not** a ZK circuit (the one in [`zk/`](zk) is an experiment the app does not use). Known limits and
 open risks: [docs/real-vs-simulated.md](docs/real-vs-simulated.md).
 
 ## On-chain
 
 - App and anchor home domain: `titian-orbit.vercel.app` (Stellar testnet)
-- Escrow v1.7: [`CBHIDPNA2ZPH5YHLXFFEBHEMBR7GTCNEPKRMWNYAGIXQOQE3CTI6IJBK`](https://stellar.expert/explorer/testnet/contract/CBHIDPNA2ZPH5YHLXFFEBHEMBR7GTCNEPKRMWNYAGIXQOQE3CTI6IJBK),
+- Escrow v1.8: [`CB34DL53APIQVU3TPM3AAXO2ESZN4RQOAODGPEL7X7QZTW4TRTA3UDB7`](https://stellar.expert/explorer/testnet/contract/CB34DL53APIQVU3TPM3AAXO2ESZN4RQOAODGPEL7X7QZTW4TRTA3UDB7),
   Registry name `unverified/titian-ramp`, WASM built and signed by CI from tag
-  [`v1.7.0`](https://github.com/PugarHuda/titian-orbit/releases/tag/v1.7.0):
-  `gh attestation verify titian-ramp_v1.7.0.wasm -R PugarHuda/titian-orbit`
+  [`v1.8.0`](https://github.com/PugarHuda/titian-orbit/releases/tag/v1.8.0):
+  `gh attestation verify titian-ramp_v1.8.0.wasm -R PugarHuda/titian-orbit`
+- Escrow v1.7, until 2026-12-30: [`CBHIDPNA…`](https://stellar.expert/explorer/testnet/contract/CBHIDPNA2ZPH5YHLXFFEBHEMBR7GTCNEPKRMWNYAGIXQOQE3CTI6IJBK)
 - Escrow v1.6, until 2026-12-22, with that week's orders: [`CCNG43OD…`](https://stellar.expert/explorer/testnet/contract/CCNG43ODYFTWANQTSDJJEANOV22DHSSDMEIIC6IFWCURLUNMHJNO3GYB)
 - Demo video (2:40): https://youtu.be/1PdkjpwYUYM
 
