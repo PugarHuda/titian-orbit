@@ -86,9 +86,20 @@ export async function countriesOff(): Promise<string[]> {
   return cs.filter((_, k) => r?.[k] != null);
 }
 
+let hook = "";
+/** The secret Gaian signs this site's order events with. Gaian lists it to its own customer, so nothing has to be
+ *  copied into the environment. The live site registers itself the first time; previews and scripts never do. */
+export async function webhookSecret(): Promise<string> {
+  if (hook) return hook;
+  if (process.env.VERCEL_ENV !== "production" || !process.env.NEXT_PUBLIC_SITE_URL) throw new Error("only the live site has a Gaian webhook");
+  type Hook = { url: string; secret: string };
+  const url = `${process.env.NEXT_PUBLIC_SITE_URL}/api/gaian/webhook`;
+  const mine = (await call<Hook[] | null>("GET", "/api/v2/webhook-endpoints"))?.find?.((h) => h.url === url);
+  return (hook = (mine ?? (await call<Hook>("POST", "/api/v2/webhook-endpoints", { url, eventTypes: ["order.status.updated"] }))).secret);
+}
+
 /** Whether a webhook delivery is Gaian's: `sha256=` HMAC of `timestamp.rawBody`, at most five minutes old. */
-export function webhookOk(raw: string, timestamp: string, signature: string, now = Date.now() / 1000) {
-  const secret = process.env.GAIAN_WEBHOOK_SECRET;
+export function webhookOk(secret: string, raw: string, timestamp: string, signature: string, now = Date.now() / 1000) {
   if (!secret || !(Math.abs(now - Number(timestamp)) <= 300)) return false;
   const want = Buffer.from("sha256=" + createHmac("sha256", secret).update(`${timestamp}.${raw}`).digest("hex")), got = Buffer.from(signature);
   return want.length === got.length && timingSafeEqual(want, got);

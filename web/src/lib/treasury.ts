@@ -17,7 +17,7 @@ import { anchorKeypair } from "./anchor.ts";
 import { CONTRACT_ID, HORIZON_URL, PASSPHRASE, USDC_ISSUER } from "./config.ts";
 import { FORWARDER } from "./cctp.ts";
 import { fy, fystackReady, withdraw, withdrawal } from "./fystack.ts";
-import { type Market, MARKETS, call, gaianReady, marketOf, marketsOf, orderQr, orderStatus, parseQr, settleQr, UNPAID, userFor, waitApproved } from "./gaian.ts";
+import { type Market, MARKETS, call, gaianReady, marketOf, marketsOf, orderQr, orderStatus, parseQr, settleQr, UNPAID, webhookSecret, userFor, waitApproved } from "./gaian.ts";
 import { kv, limited } from "./http.ts";
 import { submitFresh } from "./ramp.ts";
 import { Unsure, fate } from "./submit.ts";
@@ -339,9 +339,11 @@ async function payOut(p: Pending, memo: string, hash: string) {
     return giveBack(`the QR could not be paid: ${(e as Error).message}`);
   }
   await note(memo, "paying", { o, sent });
-  // so Gaian's webhook can find this cash-out by its order
+  // so Gaian's webhook can find this cash-out by its order; without one, whoever reads the cash-out ends it
   await kv([["SET", gaianOrderKey(o.orderId), memo, "EX", String(30 * 86400)]]);
+  const listening = webhookSecret().catch(() => {});
   const gaian = await settleQr(o.orderId, sent.hash);
+  await listening;
   if (UNPAID.includes(String(gaian.statusLabel))) {
     // Gaian sends a failed order's USDC back to the anchor; the anchor refunds the user now
     return finish({ ...base, status: "refunded", payment: sent.hash, orderId: o.orderId, gaian, ...(await refund(p, memo, received.amount, `Gaian reported the payout ${gaian.statusLabel}`)) });

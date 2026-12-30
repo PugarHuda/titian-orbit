@@ -6,9 +6,9 @@ import { test } from "node:test";
 import { Keypair } from "@stellar/stellar-sdk";
 
 const user = Keypair.random().publicKey();
-Object.assign(process.env, { KV_REST_API_URL: "https://kv.test", KV_REST_API_TOKEN: "t", FYSTACK_TREASURY: "w1", FYSTACK_KEY: "k", GAIAN_KEY: "k", GAIAN_SECRET: "s", GAIAN_WEBHOOK_SECRET: "whsec", ANCHOR_SECRET: Keypair.random().secret() });
+Object.assign(process.env, { KV_REST_API_URL: "https://kv.test", KV_REST_API_TOKEN: "t", FYSTACK_TREASURY: "w1", FYSTACK_KEY: "k", GAIAN_KEY: "k", GAIAN_SECRET: "s", NEXT_PUBLIC_SITE_URL: "https://site.test", VERCEL_ENV: "production", ANCHOR_SECRET: Keypair.random().secret() });
 const { finishLate } = await import("../src/lib/treasury.ts");
-const { countriesOff, call, webhookOk } = await import("../src/lib/gaian.ts");
+const { countriesOff, call, webhookOk, webhookSecret } = await import("../src/lib/gaian.ts");
 
 const memo = "tq-0123456789ab", k = `titian:cashout:${memo}`;
 function world(t: { mock: { method: (o: object, m: string, f: unknown) => unknown } }, gaian: () => Response) {
@@ -57,10 +57,26 @@ test("still processing, or Gaian unreachable: nothing changes", async (t) => {
 test("Gaian's webhook signature covers the raw body and its time", () => {
   const body = '{"orderId":"order-1","status":"failed"}', now = 1_800_000_000;
   const sig = (ts: number, b: string) => "sha256=" + createHmac("sha256", "whsec").update(`${ts}.${b}`).digest("hex");
-  assert.ok(webhookOk(body, String(now), sig(now, body), now));
-  assert.ok(!webhookOk(body + " ", String(now), sig(now, body), now));
-  assert.ok(!webhookOk(body, String(now - 86_400), sig(now - 86_400, body), now - 0 + 86_400));
-  assert.ok(!webhookOk(body, String(now), "", now));
+  assert.ok(webhookOk("whsec", body, String(now), sig(now, body), now));
+  assert.ok(!webhookOk("other", body, String(now), sig(now, body), now));
+  assert.ok(!webhookOk("whsec", body + " ", String(now), sig(now, body), now));
+  assert.ok(!webhookOk("whsec", body, String(now - 86_400), sig(now - 86_400, body), now));
+  assert.ok(!webhookOk("whsec", body, String(now), "", now));
+});
+
+test("the live site registers its webhook once, and nothing else does", async (t) => {
+  const hooks: { url: string; secret: string }[] = [{ url: "https://someone.else/hook", secret: "no" }];
+  t.mock.method(globalThis, "fetch", async (_: string, init: RequestInit) => {
+    if (init.method === "POST") hooks.push({ url: JSON.parse(String(init.body)).url, secret: "mine" });
+    return Response.json({ data: init.method === "POST" ? hooks.at(-1) : hooks });
+  });
+  process.env.VERCEL_ENV = "preview";
+  await assert.rejects(webhookSecret());
+  assert.equal(hooks.length, 1);
+  process.env.VERCEL_ENV = "production";
+  assert.equal(await webhookSecret(), "mine");
+  assert.equal(await webhookSecret(), "mine");
+  assert.deepEqual(hooks.map((h) => h.url), ["https://someone.else/hook", "https://site.test/api/gaian/webhook"]);
 });
 
 test("a country Gaian refused is listed as off until a quote there works again", async (t) => {
