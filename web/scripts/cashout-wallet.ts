@@ -3,6 +3,8 @@
 // settle: Fystack credits the deposit, the anchor pays the QR through Gaian, and the treasury
 // refills the anchor under Fystack's policy. Public HTTP only.
 // usage: node scripts/cashout-wallet.ts <site>
+//        OUTCOME=fail|pending|timeout node --env-file=../.secrets.env scripts/cashout-wallet.ts <site>
+//        has Gaian's sandbox end the payout that way (the team's demo seller pays), and waits for the refund
 import { Asset, BASE_FEE, Horizon, Keypair, Memo, Networks, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { sep7Pay } from "../src/lib/config.ts";
 
@@ -12,8 +14,9 @@ const USDC = new Asset("USDC", "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH
 const toml = await (await fetch(`${base}/.well-known/stellar.toml`)).text();
 const AUTH = toml.match(/WEB_AUTH_ENDPOINT = "([^"]+)"/)![1];
 
-const kp = Keypair.random();
-await fetch(`https://friendbot.stellar.org?addr=${kp.publicKey()}`);
+const OUTCOME = process.env.OUTCOME;
+const kp = OUTCOME ? Keypair.fromSecret(process.env.SELLER_EUR_SECRET!) : Keypair.random();
+if (!OUTCOME) await fetch(`https://friendbot.stellar.org?addr=${kp.publicKey()}`);
 const setup = new TransactionBuilder(await horizon.loadAccount(kp.publicKey()), { fee: BASE_FEE, networkPassphrase: Networks.TESTNET })
   .addOperation(Operation.changeTrust({ asset: USDC }))
   .addOperation(Operation.pathPaymentStrictReceive({ sendAsset: Asset.native(), sendMax: "500", destination: kp.publicKey(), destAsset: USDC, destAmount: "10" }))
@@ -31,7 +34,7 @@ const post = async (body: unknown) => {
   return r;
 };
 const QR = "00020126380014br.gov.bcb.pix0116test@example.com520400005303986540525.005802BR5913FULANO DE TAL6009SAO PAULO62070503***6304EC18";
-const q = await post({ action: "quote", country: process.env.COUNTRY ?? "BR" }); // COUNTRY=VN or ID for VietQR or QRIS
+const q = await post({ action: "quote", country: process.env.COUNTRY ?? "BR", outcome: OUTCOME }); // COUNTRY=VN or ID for VietQR or QRIS
 console.log("quote:", q.usdc, "USDC for", q.fiat, q.fiatCurrency, "| beneficiary:", JSON.stringify(q.beneficiary).slice(0, 160));
 // SEP7=1: pay what the SEP-7 link says, as a phone wallet would, and settle by memo alone
 const link = new URL(sep7Pay(q).replace("web+stellar:", "https://sep7.invalid/")).searchParams;
@@ -47,6 +50,12 @@ console.log("into the treasury:", q.to, sent.hash, process.env.SEP7 ? "(from the
 let s = await post({ action: "settle", memo: q.memo, ...(process.env.SEP7 ? {} : { hash: sent.hash }) });
 for (let n = 0; s.pending && n < 20; n++) { await new Promise((r) => setTimeout(r, 3000)); s = await post({ action: "settle", memo: q.memo }); }
 console.log("fystack deposit:", s.deposit.status, "| gaian:", s.gaian.statusLabel, s.payment, "| refill:", JSON.stringify(s.refill));
+if (OUTCOME) {
+  // nobody settles again: only reading it (or the webhook, or the sweep) ends it from here
+  for (let n = 0; s.status === "processing" && n < 40; n++) { await new Promise((r) => setTimeout(r, 5000)); s = await (await fetch(`${base}/api/cashout?memo=${q.memo}`)).json(); }
+  console.log(OUTCOME, "->", s.status, "|", s.reason ?? "", s.refund ?? "", s.refunded ?? "");
+  process.exit(s.status === (OUTCOME === "pending" ? "paid" : "refunded") ? 0 : 1);
+}
 if (s.gaian.statusLabel !== "completed") process.exit(1);
 
 // The same through SEP-6, as any wallet would: GET /withdraw?funding_method=QR_BR, then pay it

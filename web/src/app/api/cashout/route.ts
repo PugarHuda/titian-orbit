@@ -7,22 +7,25 @@
 //        set_payout, so the escrow pays the anchor's payout account under this order's muxed id; "settle" then
 //        finds that release instead of a deposit
 //   GET  ?markets    -> { off: ["ID", …] }: countries Gaian refused in the last half hour
+//   GET  ?sweep      -> ends cash-outs nobody came back to (daily, vercel.json)
 //   GET  ?memo=tq-…    -> that cash-out, with its refill's live Fystack status
 //   GET  ?account=G…   -> that account's last cash-outs (its own SEP-10 session only)
-import { Address, Contract, nativeToScVal } from "@stellar/stellar-sdk";
+import { after } from "next/server";
+import { Address, Contract, Keypair, nativeToScVal } from "@stellar/stellar-sdk";
 import { anchorKeypair, verifySession } from "@/lib/anchor";
 import { prepareCalls, sendCalls } from "@/lib/authrelay";
 import { CONTRACT_ID } from "@/lib/config";
 import { countriesOff, MARKETS, marketOf } from "@/lib/gaian";
 import { fail, ipOf, json } from "@/lib/http";
 import { contractError, intentView } from "@/lib/relay";
-import { bindOrder, cashoutLimited, cashoutStatus, cashoutsOf, depositWithMemo, orderAddress, quoteCashout, settleCashout, treasuryReady } from "@/lib/treasury";
+import { bindOrder, cashoutLimited, cashoutStatus, cashoutsOf, depositWithMemo, orderAddress, quoteCashout, settleCashout, sweepCashouts, treasuryReady } from "@/lib/treasury";
 
 export const maxDuration = 120;
 
 export async function GET(req: Request) {
   const u = new URL(req.url);
   if (u.searchParams.has("markets")) return json({ off: await countriesOff() });
+  if (u.searchParams.has("sweep")) return json((await sweepCashouts()) ?? { due: false });
   const memo = u.searchParams.get("memo"), account = u.searchParams.get("account");
   if (memo && /^tq-[0-9a-f]{12}$/.test(memo)) {
     const s = await cashoutStatus(memo);
@@ -39,6 +42,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   if (!treasuryReady()) return fail("the Fystack treasury or Gaian key is not configured on this deployment", 503);
   const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  after(() => sweepCashouts());
   try {
     if (b.action === "settle") {
       if (!/^tq-[0-9a-f]{12}$/.test(String(b.memo)) || (b.hash !== undefined && !/^[0-9a-f]{64}$/.test(String(b.hash)))) return fail("a tq- memo (and optionally the payment's transaction hash) is required");
@@ -61,7 +65,10 @@ export async function POST(req: Request) {
     if (!(amount > 0) || amount > m.max) return fail("amount out of range");
     // via "cctp": the USDC is burned on Base or Arc towards `to`, an M… address, instead of sent with a memo
     if (b.via === "cctp" && !s.sub.startsWith("G")) return fail("paying from another chain needs a G… account, so a refund can always reach you");
-    return json(await quoteCashout(s.sub, qr, amount, country, b.via === "cctp"));
+    // Gaian's sandbox can be told how a payout ends. A failed one costs the payout float, so only the team's demo seller may ask.
+    const team = process.env.SELLER_EUR_SECRET && Keypair.fromSecret(process.env.SELLER_EUR_SECRET).publicKey() === s.sub;
+    const outcome = team && ["fail", "pending", "timeout"].includes(String(b.outcome)) ? String(b.outcome) : undefined;
+    return json(await quoteCashout(s.sub, qr, amount, country, b.via === "cctp", outcome));
   } catch (e) {
     return fail((e as Error).message, 502);
   }

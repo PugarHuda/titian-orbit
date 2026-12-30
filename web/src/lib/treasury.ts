@@ -45,13 +45,15 @@ type Pending = { account: string; qr: string; amount: number; country: string; u
    *  muxed id, never in the treasury, so nothing is refilled for it. */
   order?: number;
   /** Another chain -> QR: the muxed id Circle's forwarder mints this quote's USDC to, on the hot account too. */
-  inbound?: string };
+  inbound?: string;
+  /** Gaian sandbox only: how its simulated payout must end. */
+  outcome?: string };
 const key = (memo: string) => `titian:cashout:${memo}`;
-const byMuxedId = (p: Pending) => p.order !== undefined || !!p.inbound;
+const byMuxedId = (p: Pick<Pending, "order" | "inbound">) => p.order !== undefined || !!p.inbound;
 
 /** Prices `qr` and reserves a memo. `usdc` carries 1% over Gaian's quote for the minutes until
  *  the payout (the quote lives 120 s); any change stays in the treasury as the anchor's fee. */
-export async function quoteCashout(account: string, qr: string, amount: number, country: string, fromChain = false) {
+export async function quoteCashout(account: string, qr: string, amount: number, country: string, fromChain = false, outcome?: string) {
   const anchor = anchorKeypair().publicKey();
   // an account Fystack's KYT screening rejected (webhook kyt.*) cannot cash out
   if ((await kv([["GET", `titian:kyt:flag:${account}`]]))?.[0]) throw new Error("this account was flagged by the treasury's transaction screening");
@@ -70,7 +72,7 @@ export async function quoteCashout(account: string, qr: string, amount: number, 
   const memo = `tq-${randomBytes(6).toString("hex")}`;
   // a burn has no memo: its hook data names the anchor's account with an id of this quote's own
   const inbound = fromChain ? randomBytes(8).readBigUInt64BE().toString() : undefined;
-  const p: Pending = { account, qr, amount, country, usdc, memo, to: inbound ? hotMuxed(inbound) : await treasuryAddress(), inbound };
+  const p: Pending = { account, qr, amount, country, usdc, memo, to: inbound ? hotMuxed(inbound) : await treasuryAddress(), inbound, outcome };
   // a burn can take a while to be attested, and must still find its quote (or its refund) then
   await kv([["SET", key(memo), JSON.stringify(p), "EX", String(inbound ? 30 * 86400 : 3600)]]);
   return { ...p, qr: undefined, beneficiary, fiat: q.fiatAmount, fiatCurrency: q.fiatCurrency, rate: q.exchangeRate, feeUsd: q.protocolFeeUsd };
@@ -257,7 +259,7 @@ async function noted<T>(memo: string, what: "paying" | "refunding"): Promise<T |
 
 /** A cash-out that cannot be paid out is refunded at once from the hot account (the user does not
  *  wait for anyone), and the treasury then refills the hot account under the same policy. */
-async function refund(p: Pending, memo: string, amount: string, why: string, refilled = false) {
+async function refund(p: Pick<Pending, "account" | "order" | "inbound">, memo: string, amount: string, why: string, refilled = false) {
   const kp = anchorKeypair();
   const h = new Horizon.Server(HORIZON_URL);
   // a refund sent before whose fate was unknown then: it counts if it landed, and is sent again only once it cannot
@@ -306,6 +308,8 @@ async function payOut(p: Pending, memo: string, hash: string) {
   const received = muxed ? { amount: muxed.amount.toFixed(7), via: p.inbound ? "Circle CCTP" : `escrow order #${p.order}` } : await paidIn(p, hash);
   const deposit = muxed ? { status: p.inbound ? "minted by Circle's forwarder to the anchor's payout account" : "released by the escrow to the anchor's payout account" } as { id?: string; status: string } : await credited(hash);
   if (muxed) hash = muxed.hash;
+  // paid in: from here the quote must not expire, and sweepCashouts sees it to its end whoever leaves
+  await kv([["EXPIRE", key(memo), String(30 * 86400)], ["HSET", OPEN, memo, hash]]);
   const base = { memo, account: p.account, received: received.amount, via: received.via, deposit: { id: deposit.id, status: deposit.status }, deposited: hash };
   const finish = async (out: object) => {
     await kv([["SET", `${key(memo)}:done`, JSON.stringify(out), "EX", String(30 * 86400)], ["LPUSH", `titian:cashouts:${p.account}`, memo], ["LTRIM", `titian:cashouts:${p.account}`, "0", "49"]]);
@@ -328,7 +332,7 @@ async function payOut(p: Pending, memo: string, hash: string) {
     ({ o, sent } = before);
   } else try {
     if (Number(received.amount) < Number(p.usdc)) throw new Error(`only ${received.amount} of ${p.usdc} USDC was released`);
-    o = await orderQr(kp.publicKey(), p.qr, p.amount, p.country);
+    o = await orderQr(kp.publicKey(), p.qr, p.amount, p.country, p.outcome);
     const tx = TransactionBuilder.fromXDR(o.xdr, PASSPHRASE) as Transaction;
     checkGaianTx(tx, kp.publicKey(), Number(received.amount));
     tx.sign(kp);
@@ -353,7 +357,7 @@ async function payOut(p: Pending, memo: string, hash: string) {
 }
 
 const gaianOrderKey = (orderId: string) => `titian:gaian:order:${orderId}`;
-type Out = { memo: string; status: string; orderId?: string; received?: string };
+type Out = { memo: string; account: string; status: string; orderId?: string; received: string };
 
 /** A cash-out recorded as "processing" ends when Gaian says so, however late: paid, or refunded to
  *  the buyer once. Runs whenever anyone reads it, and when Gaian's webhook reports the order. */
@@ -365,12 +369,10 @@ export async function finishLate(memo: string, out: Out, pay: typeof refund = re
   // no lock, no refund: without Redis two readers could both pay
   if ((await kv([["SET", `${key(memo)}:late`, "1", "NX", "EX", "300"]]))?.[0] !== "OK") return out;
   try {
-    const [done, raw] = (await kv([["GET", `${key(memo)}:done`], ["GET", key(memo)]])) ?? [];
+    const done = (await kv([["GET", `${key(memo)}:done`]]))?.[0];
     if (typeof done === "string" && JSON.parse(done).status !== "processing") return JSON.parse(done);
-    if (typeof raw !== "string") return out;
-    const p = JSON.parse(raw) as Pending;
     const next = unpaid
-      ? { ...out, status: "refunded", gaian, ...(await pay(p, memo, out.received ?? p.usdc, `Gaian reported the payout ${gaian.statusLabel}`, true)) }
+      ? { ...out, status: "refunded", gaian, ...(await pay({ account: out.account }, memo, out.received, `Gaian reported the payout ${gaian.statusLabel}`, true)) }
       : { ...out, status: "paid", gaian };
     await kv([["SET", `${key(memo)}:done`, JSON.stringify(next), "EX", String(30 * 86400)]]);
     return next;
@@ -383,6 +385,25 @@ export async function finishLate(memo: string, out: Out, pay: typeof refund = re
 export async function gaianOrderChanged(orderId: string) {
   const memo = (await kv([["GET", gaianOrderKey(orderId)]]))?.[0];
   if (typeof memo === "string") await cashoutStatus(memo);
+}
+
+const OPEN = "titian:cashouts:open"; // memo -> payment hash, for every cash-out paid in and not seen to its end
+/** Ends the cash-outs nobody came back to: a settle that was cut off, or a payout Gaian finished late. Runs behind
+ *  other cash-outs and once a day, at most every five minutes. Null: not due yet. */
+export async function sweepCashouts() {
+  if ((await kv([["SET", "titian:cashouts:swept", "1", "NX", "EX", "300"]]))?.[0] !== "OK") return null;
+  const flat = ((await kv([["HGETALL", OPEN]]))?.[0] ?? []) as string[];
+  let ended = 0;
+  const stop = Date.now() + 60_000;
+  for (let n = 0; n < flat.length && Date.now() < stop; n += 2) {
+    const [memo, hash] = flat.slice(n, n + 2);
+    if ((await kv([["GET", `${key(memo)}:lock`]]))?.[0]) continue; // being settled now
+    const out = (await settleCashout(memo, hash).catch((e: Error) => console.error(`cash-out ${memo} is still open: ${e.message}`))) as Out | undefined;
+    if (!out || out.status === "processing") continue;
+    await kv([["HDEL", OPEN, memo]]);
+    ended++;
+  }
+  return { open: flat.length / 2, ended };
 }
 
 /** A settled cash-out with its refill's live state (Fystack, or its withdrawal webhook). */

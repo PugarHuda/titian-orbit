@@ -3,7 +3,7 @@
 // each step goes out in a fee bump, paid from Friendbot. Prints the contract id last. Each step is skipped if it is done.
 // usage: node scripts/deploy.ts <file.wasm>      deploys the ramp (--plain [addresses] for another contract and its constructor's
 //                                                 addresses: the probe takes none, vouch takes the escrow and USDC)
-//        node scripts/deploy.ts <CONTRACT_ID>    only prepays, for any contract: one whose own code extends its storage
+//        node scripts/deploy.ts <CONTRACT_ID> [days]    only prepays (30 days unless told), for any contract: one whose own code extends its storage
 //        (the CCTP hook) charges that to whoever calls it next, which was 7,719 XLM on 2026-12-22
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -14,7 +14,7 @@ import { PASSPHRASE, REFLECTOR_FX, RPC_URL, USDC_SAC } from "../src/lib/config.t
 
 for (const l of fs.readFileSync(new URL("../../.secrets.env", import.meta.url), "utf8").trim().split("\n")) { const [k, v] = l.split(/=(.*)/s); process.env[k] ??= v; }
 const admin = Keypair.fromSecret(process.env.ADMIN_SECRET!), me = admin.publicKey(), s = new rpc.Server(RPC_URL);
-const DAYS_30 = 30 * 17_280;
+const DAYS = Number(/^\d+$/.exec(process.argv[3] ?? "")?.[0] ?? 30), TTL = DAYS * 17_280;
 
 /** Simulates, then sends with the simulated resource fee and 20% on top, inside a fee bump. */
 async function send(what: string, op: xdr.Operation, data?: xdr.SorobanTransactionData) {
@@ -62,6 +62,6 @@ const code = codeKey(createHash("sha256").update(await s.getContractWasmByContra
 for (const [what, key] of [["instance", instance], ["code", code]] as const) {
   const until = (await s.getLedgerEntries(key)).entries[0].liveUntilLedgerSeq ?? 0;
   console.log(`${what}: ${Math.floor((until - now) / 17_280)} days left`);
-  if (until - now < DAYS_30 - 17_280) await send(`extend ${what} to 30 days`, Operation.extendFootprintTtl({ extendTo: DAYS_30 }), new SorobanDataBuilder().setReadOnly([key]).build());
+  if (until - now < TTL - 17_280) await send(`extend ${what} to ${DAYS} days`, Operation.extendFootprintTtl({ extendTo: TTL }), new SorobanDataBuilder().setReadOnly([key]).build());
 }
 console.log(id);
