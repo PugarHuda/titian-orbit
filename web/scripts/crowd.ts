@@ -14,7 +14,7 @@ const call = async (path: string, body?: object) => {
   return j;
 };
 const { offers } = await call("/api/offers");
-const offer = offers.filter((o: { provider: string; currency: string; available: number }) => o.provider === "demo" && o.currency === "EUR" && Number(o.available) >= 12)[0];
+const offer = offers.filter((o: { provider: string; currency: string; available: number; min: number; max: number }) => o.provider === "demo" && o.currency === "EUR" && Number(o.available) >= 12 && o.min <= 2 && (!o.max || o.max >= 2))[0];
 assert.ok(offer, "no EUR demo offer with 12 USDC left");
 
 const runs = await Promise.allSettled([...Array(6)].map(async () => {

@@ -38,9 +38,9 @@ async function wallet(usdc = 0) {
 const usdcOf = async (kp: Keypair) => Number((await horizon.loadAccount(kp.publicKey())).balances.find((b) => "asset_code" in b && b.asset_code === "USDC")?.balance ?? 0);
 const signAll = (list: string[], until: number, kp: Keypair) =>
   Promise.all(list.map(async (b) => (await authorizeEntry(xdr.SorobanAuthorizationEntry.fromXDR(b, "base64"), kp, until, Networks.TESTNET)).toXDR("base64")));
-type Offer = { id: number; provider: string; available: number; paused?: boolean; depositBps: number; currency: string; seller: string };
+type Offer = { id: number; provider: string; available: number; min: number; max: number; paused?: boolean; depositBps: number; currency: string; seller: string };
 const offers = async (): Promise<Offer[]> => (await (await fetch(`${base}/api/offers`)).json()).offers;
-const pick = (list: Offer[], usdc: number) => { const o = list.find((x) => x.provider === "demo" && x.available >= usdc && !x.paused && !x.depositBps); assert.ok(o, `no demo offer with ${usdc} USDC`); return o; };
+const pick = (list: Offer[], usdc: number) => { const o = list.find((x) => x.provider === "demo" && x.available >= usdc && x.min <= usdc && (!x.max || x.max >= usdc) && !x.paused && !x.depositBps); assert.ok(o, `no demo offer with ${usdc} USDC`); return o; };
 
 async function payQr() {
   const { kp, jwt } = await wallet();

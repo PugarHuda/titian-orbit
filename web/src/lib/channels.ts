@@ -23,18 +23,26 @@ const xlm = (a: Horizon.AccountResponse) => Number(a.balances.find((b) => b.asse
 export async function keepFunded(address: string, min: number) {
   const h = new Horizon.Server(HORIZON_URL);
   const load = (a: string) => h.loadAccount(a);
-  const there = await load(address).catch((e: { response?: { status?: number } }) => { if (e.response?.status === 404) return null; throw e; });
+  const missing = (e: { response?: { status?: number } }) => e.response?.status === 404;
+  // Friendbot answers before every Horizon server has the ledger that opened the account
+  const opened = async (a: string) => {
+    for (let n = 0; ; n++) {
+      try { return await load(a); } catch (e) { if (n >= 10 || !missing(e as object)) throw e; }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  };
+  const there = await load(address).catch((e) => { if (missing(e)) return null; throw e; });
   if (there && xlm(there) >= min) return there;
   const giver = Keypair.random();
   const fund = await fetch(`https://friendbot.stellar.org?addr=${there ? giver.publicKey() : address}`, { signal: AbortSignal.timeout(30_000) });
   if (there) {
     if (!fund.ok) throw new Error("Friendbot did not answer: please try again");
-    const tx = new TransactionBuilder(await load(giver.publicKey()), { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
+    const tx = new TransactionBuilder(await opened(giver.publicKey()), { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
       .addOperation(Operation.accountMerge({ destination: address })).setTimeout(60).build();
     tx.sign(giver);
     await submitTx(h, tx);
   }
-  return load(address); // new: another request may have opened it a moment ago, and Friendbot refused this one
+  return opened(address); // new: another request may have opened it a moment ago, and Friendbot refused this one
 }
 
 /** A channel account ready to use: opened on first use, topped up when it runs low. */

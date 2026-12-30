@@ -50,7 +50,7 @@ const inter = await (await fetch(`${T24}/transactions/deposit/interactive`, { me
 check("SEP-24 interactive deposit opened", inter.type === "interactive_customer_info_needed", inter.id);
 const token = new URL(inter.url).searchParams.get("token");
 const { offers } = await (await fetch(`${base}/api/offers`)).json();
-const offer = offers.find((o: { provider: string; available: string; paused?: boolean }) => o.provider === "demo" && Number(o.available) >= 5 && !o.paused);
+const offer = offers.find((o: { provider: string; available: string; min: number; max: number; paused?: boolean }) => o.provider === "demo" && Number(o.available) >= 5 && o.min <= 5 && (!o.max || o.max >= 5) && !o.paused);
 if (!offer) throw new Error("no demo-rail offer with 5 USDC available right now");
 const res = await post("/api/reserve", { token, offerId: offer.id, amount: "5" });
 check("order reserved in the escrow", res.intentId !== undefined, `intent #${res.intentId}: pay ${res.fiatDue} ${res.currency}${res.hash ? `  ${EXPERT}/tx/${res.hash}` : ""}`);

@@ -68,7 +68,12 @@ async function once<T>(method: "GET" | "POST", path: string, data: Record<string
     cache: "no-store",
   });
   const j = (await r.json().catch(() => ({}))) as { data?: T; error?: { message?: string; code?: string }; message?: string };
-  if (!r.ok || j.error) throw new Error(`Gaian ${path}: ${j.error?.message ?? j.message ?? r.status}`);
+  if (!r.ok || j.error) {
+    const why = j.error?.message ?? j.message ?? r.status;
+    // the sandbox drops a country for days at a time (Brazil, 25 to 29 December 2026)
+    const off = /no psp enabled for (\w+)/i.exec(String(why))?.[1];
+    throw new Error(off ? `Gaian cannot pay QR codes in ${off} right now. Another country may still work` : `Gaian ${path}: ${why}`);
+  }
   return (j.data ?? j) as T;
 }
 

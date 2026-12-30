@@ -45,7 +45,7 @@ console.log(`Stellar wallet ${kp.publicKey()}\n${chain.name} recipient ${evm}`);
 const usdc = process.env.BUY_USDC ?? "5";
 // reserve it on a demo-rail offer
 const { offers } = await (await fetch(`${base}/api/offers`)).json();
-const offer = offers.find((o: { provider: string; available: string; paused?: boolean }) => o.provider === "demo" && Number(o.available) >= Number(usdc) && !o.paused);
+const offer = offers.find((o: { provider: string; available: string; min: number; max: number; paused?: boolean }) => o.provider === "demo" && Number(o.available) >= Number(usdc) && o.min <= Number(usdc) && (!o.max || o.max >= Number(usdc)) && !o.paused);
 const res = await post("/api/reserve", { token, offerId: offer.id, amount: usdc });
 if (res.intentId === undefined) throw new Error(JSON.stringify(res));
 console.log(`order #${res.intentId} reserved: pay ${res.fiatDue} ${res.currency}`);
