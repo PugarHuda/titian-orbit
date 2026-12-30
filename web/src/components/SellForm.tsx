@@ -5,6 +5,7 @@ import { Asset, BASE_FEE, Horizon, Keypair, Operation, TransactionBuilder } from
 import { EXPERT, HORIZON_URL, PASSPHRASE, RAILS, STARTER_MAX, USDC_ISSUER } from "@/lib/config";
 import { walletClient } from "@/lib/ramp";
 import { connectWallet, signIn, signWith } from "@/lib/wallet";
+import { PriceManager } from "./PriceManager";
 import { SellerEscrow } from "./SellerEscrow";
 import { useT } from "./Lang";
 import { ReceiptHash } from "./ReceiptHash";
@@ -506,6 +507,7 @@ export function SellForm({ withdraw: w24 }: { withdraw?: { token: string; txid: 
           </p>
           {addr && <p className="note"><a href={`/back?seller=${addr}`}>{t("New seller? Ask people who know you to back you: share this page with them.")}</a></p>}
           <SellerEscrow addr={addr} offers={mine} />
+          <PriceManager addr={addr} offers={mine.filter((o) => o.premiumBps !== null).map((o) => o.id)} sign={sign} onDone={() => refresh(addr)} />
         </section>
       </div>
     </div>

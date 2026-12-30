@@ -36,6 +36,20 @@ try {
   const { offers } = await (await fetch(`${base}/api/offers`)).json();
   const mine = offers.find((o) => o.seller === kp.publicKey());
   assert.deepEqual([mine?.provider, mine?.currency, mine?.min, mine?.max, mine?.available], ["paypal", "USD", 1, 20, 30]);
+  // the seller stands in for their own manager: the contract only looks at the address
+  await page.getByText("Price managers", { exact: true }).click();
+  await page.getByLabel("Manager's address").fill(kp.publicKey());
+  await page.getByLabel(/^Your floor/).fill("0.2");
+  await page.getByRole("button", { name: "Let them price it" }).click();
+  await page.getByText(/They can now price offer #\d+/).waitFor({ timeout: 60_000 });
+  await page.getByLabel("Offer number").fill(String(mine.id));
+  await page.getByLabel(/^Price, %/).fill("0.1");
+  await page.getByRole("button", { name: "Set the price" }).click();
+  await page.getByText(/under the seller's floor/).waitFor({ timeout: 60_000 });
+  await page.getByLabel(/^Price, %/).fill("0.5");
+  await page.getByRole("button", { name: "Set the price" }).click();
+  await page.getByText(/now sells at the oracle rate \+0\.5%/).waitFor({ timeout: 60_000 });
+  console.log("sell: a price manager moved the price, and could not go under the floor");
   const buy = await ctx.newPage();
   await buy.goto(`${base}/buy`);
   await buy.getByRole("button", { name: "Pay in USD" }).click({ timeout: 30_000 });
