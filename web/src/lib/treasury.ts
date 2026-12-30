@@ -341,7 +341,7 @@ async function payOut(p: Pending, memo: string, hash: string) {
   await note(memo, "paying", { o, sent });
   // so Gaian's webhook can find this cash-out by its order; without one, whoever reads the cash-out ends it
   await kv([["SET", gaianOrderKey(o.orderId), memo, "EX", String(30 * 86400)]]);
-  const listening = webhookSecret().catch(() => {});
+  const listening = webhookSecret().catch((e: Error) => console.error("Gaian webhook not registered:", e.message));
   const gaian = await settleQr(o.orderId, sent.hash);
   await listening;
   if (UNPAID.includes(String(gaian.statusLabel))) {
