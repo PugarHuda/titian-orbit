@@ -29,7 +29,14 @@ export const treasuryReady = () => fystackReady() && gaianReady() && Boolean(tre
 
 let addr = "";
 export async function treasuryAddress(): Promise<string> {
-  if (!addr) addr = (await fy<{ address: string }>("GET", `/wallets/${treasuryWallet()}/deposit-address?asset_id=${USDC_ASSET}`)).address;
+  if (addr) return addr;
+  // A wallet's address never changes, and Fystack's sandbox answers 503 for hours at times: remember it
+  // across instances, so an outage there does not stop quotes.
+  const k = `titian:fystack:address:${treasuryWallet()}`;
+  const known = (await kv([["GET", k]]))?.[0];
+  if (typeof known === "string") return (addr = known);
+  addr = (await fy<{ address: string }>("GET", `/wallets/${treasuryWallet()}/deposit-address?asset_id=${USDC_ASSET}`)).address;
+  await kv([["SET", k, addr]]);
   return addr;
 }
 
