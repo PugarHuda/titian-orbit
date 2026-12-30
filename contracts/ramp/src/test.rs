@@ -1586,8 +1586,10 @@ fn a_buyer_can_have_the_usdc_paid_to_a_muxed_address() {
 /// checks its invariants on every platform; libFuzzer explores further in CI (fuzz/).
 #[test]
 fn fuzz_harness_holds_its_invariants_on_seeded_runs() {
-    let (mut intents, mut settled, mut refused, mut muxed, mut partials, mut reversals) = (0, 0, 0, 0, 0, 0);
-    for seed in 0..12u64 {
+    let (mut intents, mut settled, mut refused, mut muxed, mut partials, mut reversals, mut rail, mut halts) = (0, 0, 0, 0, 0, 0, 0, 0);
+    // SEEDS=<from>..<to> plays others, in a computer without cargo-fuzz
+    let seeds = std::env::var("SEEDS").ok().and_then(|s| s.split_once("..").map(|(a, b)| a.parse().unwrap()..b.parse().unwrap())).unwrap_or(0..24u64);
+    for seed in seeds {
         let mut r = Lcg(seed);
         let bytes: std::vec::Vec<u8> = (0..2_000).map(|_| r.next() as u8).collect();
         let w = harness::run(&bytes);
@@ -1597,10 +1599,15 @@ fn fuzz_harness_holds_its_invariants_on_seeded_runs() {
         muxed += w.muxed_payouts;
         partials += w.partials;
         reversals += w.reversals;
+        rail += w.rail_refusals;
+        halts += w.halts;
     }
-    std::println!("harness: {intents} intents, {settled} settled, {refused} refused by the oracle guard, {muxed} paid to a muxed address, {partials} in part, {reversals} reversed");
+    std::println!("harness: {intents} intents, {settled} settled, {refused} refused by the oracle guard, {muxed} paid to a muxed address, {partials} in part, {reversals} reversed, {rail} refused by the rail guard, {halts} canaries taken");
     // the runs must reach the paths, not only fail calls
-    assert!(intents > 30 && settled > 20 && refused > 0 && muxed > 0 && partials > 0 && reversals > 0);
+    if std::env::var("SEEDS").is_ok() {
+        return; // a few seeds need not reach every path
+    }
+    assert!(intents > 30 && settled > 20 && refused > 0 && muxed > 0 && partials > 0 && reversals > 0 && rail > 0 && halts > 0);
 }
 
 // ---- v1.6 ----

@@ -180,6 +180,12 @@ pub enum Action {
     Refresh,
     /// The admin removes the guards, or sets them back.
     Guards { on: bool },
+    /// The admin caps the rail's hour, or lifts the cap, and may make one offer its canary.
+    Rail { cap: u8, canary: Option<u8> },
+    /// The admin reopens a rail its canary stopped.
+    Resume,
+    /// The seller lets someone move one offer's premium, no lower than `floor`, and they try `premium`.
+    Manage { offer: u8, floor: i8, premium: i8 },
 }
 
 pub struct World {
@@ -207,6 +213,11 @@ pub struct World {
     /// Orders settled in part, and payments proven reversed.
     pub partials: u32,
     pub reversals: u32,
+    /// Orders the hourly cap or a stopped rail refused, and rails a canary stopped.
+    pub rail_refusals: u32,
+    pub halts: u32,
+    /// Reservations of the clock hour while a cap was set, as the contract counts them.
+    hour: (u64, i128),
 }
 
 impl World {
@@ -240,7 +251,7 @@ impl World {
         let usdc = token::Client::new(&env, &sac.address());
         let mut w = World {
             env, ramp, usdc, fx, cex, rs, sk, seller, buyers, jurors, vault, holders,
-            minted: 104_000 * USDC_UNIT, open: StdVec::new(), pid: 0, guards_on: false, oracle_refusals: 0, muxed_payouts: 0, partials: 0, reversals: 0,
+            minted: 104_000 * USDC_UNIT, open: StdVec::new(), pid: 0, guards_on: false, oracle_refusals: 0, muxed_payouts: 0, partials: 0, reversals: 0, rail_refusals: 0, halts: 0, hour: (0, 0),
         };
         w.refresh();
         w.set_guards(true);
@@ -327,8 +338,15 @@ impl World {
                 let a = (1 + amount as i128 % 20) * USDC_UNIT;
                 let onward = onward.then(|| Onward { currency: self.sym("GBP"), provider: self.sym("wise"), payee_hash: payee_hash(e, "g"), payee_box: Bytes::from_slice(e, b"s") });
                 let eur = r.offer(&o).currency == self.sym("EUR");
+                let (halted, cap) = (r.rail_halted(&self.sym("wise")), r.rail_guard(&self.sym("wise")).map_or(0, |g| g.hourly_cap));
                 match r.try_signal_intent(b, b, &o, &a, &None, &onward) {
                     Ok(Ok(i)) => {
+                        assert!(!halted, "an order was reserved on a stopped rail");
+                        if cap > 0 {
+                            let h = self.now() / 3600;
+                            self.hour = (h, if self.hour.0 == h { self.hour.1 } else { 0 } + a);
+                            assert!(self.hour.1 <= cap, "more was reserved in an hour than the rail's cap");
+                        }
                         assert_eq!(r.buyer_stats(b).lost, 0, "a buyer with an unrepaid reversal reserved");
                         // the invariant the guard exists for: no order is priced off a stale,
                         // divergent or depegged oracle
@@ -337,6 +355,10 @@ impl World {
                     }
                     Err(Ok(err)) if [Error::OracleQuorum, Error::OracleDiverged, Error::Depegged].iter().any(|x| err.get_code() == *x as u32) => {
                         self.oracle_refusals += 1;
+                    }
+                    Err(Ok(err)) if [Error::RailHalted, Error::RailCap].iter().any(|x| err.get_code() == *x as u32) => {
+                        assert!(halted || cap > 0, "a rail with no cap refused an order");
+                        self.rail_refusals += 1;
                     }
                     _ => {}
                 }
@@ -348,6 +370,7 @@ impl World {
                     return;
                 }
                 self.pid += 1;
+                let it_rail = self.sym("wise");
                 // three in four pay in full
                 let short = if short % 4 == 0 { short as i128 } else { 0 };
                 let paid = it.fiat_due - it.fiat_due * short / 256;
@@ -362,6 +385,10 @@ impl World {
                 } else {
                     r.try_fulfill(&i, &p).is_ok()
                 };
+                if ok && r.rail_guard(&it_rail).is_some_and(|g| g.canary == Some(it.offer_id)) {
+                    assert!(r.rail_halted(&it_rail), "the canary offer was taken and the rail stayed open");
+                    self.halts += 1;
+                }
                 self.partials += (ok && paid < it.fiat_due) as u32;
                 if ok && muxed {
                     // a muxed payout lands on the destination's base address, less the fee
@@ -460,6 +487,17 @@ impl World {
             },
             Action::Refresh => self.refresh(),
             Action::Guards { on } => self.set_guards(on),
+            Action::Rail { cap, canary } => r.set_rail_guard(&self.sym("wise"), &(cap as i128 % 100 * USDC_UNIT), &canary.and_then(|k| self.offer(k))),
+            Action::Resume => r.resume_rail(&self.sym("wise")),
+            Action::Manage { offer, floor, premium } => {
+                let Some(o) = self.offer(offer) else { return };
+                let before = r.offer(&o);
+                r.set_manager(&o, &Some(Manager { who: self.buyers[0].clone(), min_premium_bps: floor as i32 }));
+                let ok = r.try_manage_premium(&o, &(premium as i32)).is_ok();
+                let after = r.offer(&o);
+                assert!(!ok || (premium >= floor && after.premium_bps == Some(premium as i32)), "a manager went below the seller's floor");
+                assert_eq!((after.available, after.locked, after.bond, after.seller), (before.available, before.locked, before.bond, before.seller), "a manager touched more than the premium");
+            }
         }
     }
 
