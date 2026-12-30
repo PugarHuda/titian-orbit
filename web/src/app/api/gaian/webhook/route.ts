@@ -10,7 +10,8 @@ export const maxDuration = 120;
 export async function POST(req: Request) {
   const raw = await req.text();
   if (await limited(`gaian-hook:${ipOf(req)}`, 120, 60)) return fail("too many events", 429);
-  if (!webhookOk(await webhookSecret().catch(() => ""), raw, req.headers.get("x-gaian-timestamp") ?? "", req.headers.get("x-gaian-signature") ?? "")) return fail("bad signature", 401);
+  const secret = await webhookSecret().catch((e: Error) => { console.error("Gaian webhook secret not read:", e.message); return ""; });
+  if (!webhookOk(secret, raw, req.headers.get("x-gaian-timestamp") ?? "", req.headers.get("x-gaian-signature") ?? "")) return fail("bad signature", 401);
   const { orderId } = JSON.parse(raw) as { orderId?: unknown };
   if (typeof orderId === "string") after(() => gaianOrderChanged(orderId).catch(() => {}));
   return json({ ok: true });
