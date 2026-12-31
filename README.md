@@ -83,6 +83,8 @@ below was built after it, during **Stellar Hacks: Full Orbit**:
 - **Take a bank payment in your own contract.** [`contracts/verifier`](contracts/verifier/src/lib.rs) ([`CAAXU7G2…`](https://stellar.expert/explorer/testnet/contract/CAAXU7G2HU3S5JEVHJOGMPUJUHVVQE7VXZXKKQVASMUIUMFYP44ZV4RA)) reads a zkTLS payment proof for any
   Soroban contract: who was paid, how much, when, for which order. No admin and no storage; you name the attestors you trust. Example: a membership paid with PayPal,
   [`contracts/pass`](contracts/pass/src/lib.rs) ([`CA5VWFPI…`](https://stellar.expert/explorer/testnet/contract/CA5VWFPIZD6R4RGO5XNV7BNMLBVGUUWHDETO4DPBB657WXOMITO2PFFS)). Both are new, and only we have used them.
+- **Plug-in contracts.** The escrow did not change for these two: an offer whose price falls until somebody buys ([`contracts/dutch`](contracts/dutch/src/lib.rs), [`CDTINLQP…`](https://stellar.expert/explorer/testnet/contract/CDTINLQPVWIZFDOCJKXYRAC4IIV4YKDKIMZCGRKPLZQP43EBOZ4SCK5H)),
+  and an order that pays out USDC plus some XLM for fees, swapped on Soroswap ([`contracts/swap-hook`](contracts/swap-hook/src/lib.rs), [`CD6N32TA…`](https://stellar.expert/explorer/testnet/contract/CD6N32TAOMDXK5YUVMHQAFX4NDTYBBUUTPSUVUNR7DCBBUNFWGALJHSJ)). Both are used from a script; the app has no button for them yet.
 - **Break it and keep the money.** [`/bounty`](https://titian-orbit.vercel.app/bounty) holds 25 testnet USDC for anyone who
   gets a false payment claim past the contract, on a rail whose signing key we do not have.
 
@@ -188,6 +190,8 @@ extension/             Chrome extension: the PayPal proof in one click
 contracts/vouch/       USDC staked behind sellers, burned in part when the panel rules against them
 contracts/verifier/    reads a payment proof for any other contract
 contracts/pass/        example that uses the verifier: a membership paid with PayPal
+contracts/dutch/       an offer whose price falls until somebody buys
+contracts/swap-hook/   part of an order's USDC becomes XLM for fees, on Soroswap
 contracts/probe/       asks the live escrow about a proof, in simulation only
 sdk/                   a small JavaScript client for wallets and apps
 scripts/deploy-testnet.sh   build, test, deploy, seed

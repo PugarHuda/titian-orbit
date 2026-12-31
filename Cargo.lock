@@ -2026,6 +2026,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "titian-dutch"
+version = "0.1.0"
+dependencies = [
+ "soroban-sdk",
+]
+
+[[package]]
 name = "titian-pass-example"
 version = "0.1.0"
 dependencies = [
@@ -2049,6 +2056,13 @@ dependencies = [
  "k256",
  "serde_json",
  "sha3",
+ "soroban-sdk",
+]
+
+[[package]]
+name = "titian-swap-hook"
+version = "0.1.0"
+dependencies = [
  "soroban-sdk",
 ]
 

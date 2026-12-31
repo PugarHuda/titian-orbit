@@ -26,6 +26,10 @@ export const VOUCH_ID = "CDOLAB3VC2WI4WF6BAZCK27LBFJULLGHE2NVOHAPDOYEUW647LDK4BI
 export const VERIFIER_ID = "CAAXU7G2HU3S5JEVHJOGMPUJUHVVQE7VXZXKKQVASMUIUMFYP44ZV4RA";
 /** Example of a contract that uses the verifier: a membership paid with PayPal (contracts/pass). */
 export const PASS_ID = "CA5VWFPIZD6R4RGO5XNV7BNMLBVGUUWHDETO4DPBB657WXOMITO2PFFS";
+/** contracts/dutch: an offer's premium falls over time; anyone may call `tick`. */
+export const DUTCH_ID = "CDTINLQPVWIZFDOCJKXYRAC4IIV4YKDKIMZCGRKPLZQP43EBOZ4SCK5H";
+/** contracts/swap-hook: part of an order's USDC becomes XLM on Soroswap at settlement. */
+export const SWAP_HOOK = "CD6N32TAOMDXK5YUVMHQAFX4NDTYBBUUTPSUVUNR7DCBBUNFWGALJHSJ";
 export const EXPERT = "https://stellar.expert/explorer/testnet";
 
 /** A seller who caps orders here and asks for no deposit is marked as good for a first order (Bisq Easy caps new trades too). */

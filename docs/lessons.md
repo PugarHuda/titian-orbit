@@ -32,3 +32,12 @@ once breaking each other, so the anchor's key now sends one transaction at a tim
 the bottleneck: at one transaction per ledger, a buyer waited over 90 seconds for a release while others reserved. Calls
 that need nobody's signature in particular (`fulfill`, `finalize`, escrow proofs) now go out from channel accounts
 (`web/src/lib/channels.ts`), and only calls the anchor must sign still queue.
+
+## A broken hook could still block a payout (2026-12-31)
+
+The escrow promises that when an order's hook fails, the buyer gets all of the USDC. The contract does that. Our server could not
+deliver it: the simulation leaves out what the failed hook wrote before it was rolled back, the ledger counts it, and order #91
+failed five times on 5,076 bytes written where 4,860 were allowed. Sending it again with a fresh simulation gave the same number. Now
+a call that failed on-chain goes out again with room to spare (`roomy` in `web/src/lib/ramp.ts`), and order #92 paid its buyer
+in [`2ccdc592…`](https://stellar.expert/explorer/testnet/tx/2ccdc592dba53f10c51051e19f23f2af53c63c9e273a6793ea4da7f9e41656cb). We found it through a bug of our own: the new Soroswap hook passed the current time as its deadline, which
+Soroswap refuses, and our mock router was too kind to say so. The mock is now as strict as the real one.

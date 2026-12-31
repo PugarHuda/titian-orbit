@@ -11,6 +11,8 @@ How to build, test, run and deploy Titian. Plain commands, Stellar testnet only.
 | `contracts/probe` | Simulation only: opens an order and offers it a proof in one call, so anyone can ask the live escrow about a real proof |
 | `contracts/verifier` | Reads a payment proof for any other contract: no admin, storage or token. Not used by the app; `node web/scripts/read-payment.ts` tries it |
 | `contracts/pass` | Example that uses the verifier: a 30-day membership paid with PayPal. `node web/scripts/pass.ts` tries it |
+| `contracts/dutch` | Price manager for an offer whose premium falls over time; anyone may call `tick`. `node web/scripts/addons.ts` tries it |
+| `contracts/swap-hook` | Order hook: part of the USDC becomes XLM on Soroswap at settlement. Same script |
 | `web` | Next.js 16 app: the SEP-1/6/10/12/24/31/38 anchor (`src/app/api`, `src/lib/anchor.ts`), the pages, the relayer |
 | `web/scripts` | Journey scripts that act as a wallet or a sending anchor over public HTTP; `judge.ts` is the one-command check |
 | `scripts` | Contract deploy scripts (`deploy-testnet.sh` for the current one) |

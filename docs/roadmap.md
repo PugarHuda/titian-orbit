@@ -44,9 +44,8 @@
 - **Encrypted chat per order** (buyer and seller exchange X25519 keys derived from their wallets and post ciphertext
   to the anchor). Not built: the sealed payee box already covers the one secret an order needs, and chat adds
   moderation questions a hackathon should not answer in a hurry.
-- **Dutch-auction pricing and a Soroswap hook.** Offers float today (`premium_bps` over the oracle); a premium that
-  falls over time is a small change to `price_of`, so it waits for the next contract version. Today a seller lowers it by
-  hand with `set_premium`. And a Soroswap swap is one `on_settle` contract for the contract's hooks.
+- **Buttons for the falling price and the XLM swap.** Both contracts are live ([`contracts/dutch`](../contracts/dutch/src/lib.rs),
+  [`contracts/swap-hook`](../contracts/swap-hook/src/lib.rs)) and work with the escrow as it is, but only from a script.
 - **zk-email (DKIM) proofs** of bank notification emails, for banks that no attestor can log in to. The escrow accepts
   attestor signatures (secp256k1) only, so an RSA-signed email needs a new contract version and an audit of its parser.
 - **A second attestor run by someone else** ([how to run it](run-an-attestor.md)), so rails can require 2-of-2 instead of trusting Reclaim alone. The contract

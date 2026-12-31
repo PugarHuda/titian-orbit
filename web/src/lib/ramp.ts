@@ -1,4 +1,4 @@
-import { Address, type FeeBumpTransaction, Horizon, Keypair, Transaction, TransactionBuilder, contract, hash, nativeToScVal, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
+import { Address, type FeeBumpTransaction, Horizon, Keypair, SorobanDataBuilder, Transaction, TransactionBuilder, contract, hash, nativeToScVal, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { BOUNTY, CONTRACT_ID, HORIZON_URL, PASSPHRASE, RPC_URL } from "./config.ts";
 import { kv } from "./http.ts";
 import { submitTx } from "./submit.ts";
@@ -30,9 +30,19 @@ export const FEE_CAP = 4_290_000_000n;
 const bumped = new WeakMap<object, FeeBumpTransaction>();
 const send = contract.AssembledTransaction.prototype.send;
 type SignFn = (xdr: string, opts: { networkPassphrase: string }) => Promise<{ signedTxXdr: string }>;
-async function resign(t: contract.AssembledTransaction<unknown>, sign: SignFn) {
+/** The simulation leaves out what a failed hook wrote before the escrow rolled it back, and the ledger counts it: order #91
+ *  wrote 5,076 bytes where the simulation said 4,860, and failed the same way five times. The escrow promises that a broken
+ *  hook still pays the buyer, so a call that failed on-chain goes out again with room to spare. */
+function roomy(d: xdr.SorobanTransactionData) {
+  const r = d.resources;
+  return new SorobanDataBuilder(d.toXDR("base64"))
+    .setResources(Math.ceil(r.instructions * 1.1), r.diskReadBytes + 1_000, r.writeBytes + 2_000)
+    .setResourceFee((BigInt(d.resourceFee) * 3n) / 2n)
+    .build();
+}
+async function resign(t: contract.AssembledTransaction<unknown>, sign: SignFn, failedOnce = false) {
   const acct = await new rpc.Server(t.options.rpcUrl).getAccount(t.signed!.source);
-  const b = new TransactionBuilder(acct, { fee: INCLUSION_FEE, networkPassphrase: PASSPHRASE, sorobanData: t.simulationData.transactionData });
+  const b = new TransactionBuilder(acct, { fee: INCLUSION_FEE, networkPassphrase: PASSPHRASE, sorobanData: failedOnce ? roomy(t.simulationData.transactionData) : t.simulationData.transactionData });
   opsOf(t.signed!).forEach((op) => b.addOperation(op));
   t.built = b.setTimeout(SEND_TIMEOUT).build();
   const { signedTxXdr } = await sign(t.built.toXDR(), { networkPassphrase: PASSPHRASE });
@@ -76,11 +86,11 @@ contract.AssembledTransaction.prototype.send = async function (this: contract.As
   const sign = this.options.signTransaction;
   // a browser wallet would ask its user again for every rebuild: only server keys are re-signed
   const canResign = typeof window === "undefined" && typeof sign === "function" && !!this.signed;
-  const again = async () => {
+  const again = async (failedOnce = false) => {
     await this.simulate();
     void this.simulationData; // throws if the contract now refuses the call
     this.signed = this.built;
-    await resign(this, sign as SignFn);
+    await resign(this, sign as SignFn, failedOnce);
   };
   const go = async (waited: boolean) => {
     if (canResign) {
@@ -112,7 +122,7 @@ contract.AssembledTransaction.prototype.send = async function (this: contract.As
       // so its footprint is stale. Simulated afresh, it lands, or throws the contract's real reason.
       if (failed >= 4 || !canResign) throw new Error("the transaction failed on-chain: please try again");
       failed++;
-      await again();
+      await again(true);
     }
   };
   return canResign ? turn(this.signed!.source, go) : go(false);
