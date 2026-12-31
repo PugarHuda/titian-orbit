@@ -2,6 +2,8 @@
 //
 //   node scripts/paypal.ts hash                      provider hash to register with set_provider
 //   node scripts/paypal.ts prove <intentId> <txId>   prove a sent payment and settle the order
+//   node scripts/paypal.ts sign <message> <txId> <out.json>
+//                                                    prove it for another contract, with that contract's message
 //
 // A buyer needs no Titian secret: the claim's owner key is made on the spot unless the project
 // .env has RECLAIM_PRIVATE_KEY, and the proof goes to the site's public relay
@@ -48,7 +50,9 @@ const [cmd, intentArg, txId] = process.argv.slice(2);
 
 if (cmd === "hash") {
   console.log(core.hashProviderParams(PARAMS));
-} else if (cmd === "prove") {
+} else if (cmd === "prove" || cmd === "sign") {
+  const out = cmd === "sign" ? process.argv[5] : undefined;
+  if (cmd === "sign" && !out) throw new Error("usage: sign <message> <PayPal transaction id> <out.json>");
   if (!intentArg || !/^[A-Z0-9]{10,20}$/.test(txId ?? "")) throw new Error("usage: prove <intentId> <PayPal transaction id>");
   const cookie = await sandboxCookies();
   const { Wallet } = await import("ethers");
@@ -83,8 +87,10 @@ if (cmd === "hash") {
   const { toProofArg } = await import("../src/lib/proof.ts");
   const { keyClient } = await import("../src/lib/ramp.ts");
   const proof = toProofArg(c, [Buffer.from(res.signatures.claimSignature).toString("hex")]);
-  fs.writeFileSync(new URL(`../../docs/paypal-proof-${intentArg}.json`, import.meta.url), JSON.stringify({ claim: c, signature: proof.signatures[0].toString("hex"), attestor: res.signatures.attestorAddress }, null, 1));
-  if (process.argv.includes("--local")) {
+  fs.writeFileSync(out ?? new URL(`../../docs/paypal-proof-${intentArg}.json`, import.meta.url), JSON.stringify({ claim: c, signature: proof.signatures[0].toString("hex"), attestor: res.signatures.attestorAddress }, null, 1));
+  if (out) {
+    console.log("saved", out);
+  } else if (process.argv.includes("--local")) {
     const tx = await (await (await keyClient(env.ANCHOR_SECRET)).fulfill({ intent_id: BigInt(intentArg), p: proof })).signAndSend();
     console.log("fulfill", tx.getTransactionResponse?.status, tx.sendTransactionResponse?.hash);
   } else {
@@ -98,7 +104,7 @@ if (cmd === "hash") {
   }
   process.exit(); // the attestor client keeps its socket open, so Node would never exit by itself
 } else {
-  throw new Error("usage: hash | prove <intentId> <txId>");
+  throw new Error("usage: hash | prove <intentId> <txId> | sign <message> <txId> <out.json>");
 }
 
 /** Cookie header Chrome would send to www.sandbox.paypal.com, read over CDP. */

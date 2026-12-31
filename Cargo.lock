@@ -2026,6 +2026,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "titian-pass-example"
+version = "0.1.0"
+dependencies = [
+ "k256",
+ "sha3",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "titian-probe"
 version = "0.1.0"
 dependencies = [

@@ -24,6 +24,8 @@ export const PROBE_ID = "CACCCMRLELJ6OMRGDFEUV555I2VQVSWQZK3S6HLBHVDSJ5EFAYR3F6H
 export const VOUCH_ID = "CDOLAB3VC2WI4WF6BAZCK27LBFJULLGHE2NVOHAPDOYEUW647LDK4BIX";
 /** Reads a payment proof for any contract, trusting whom the caller names; the app itself does not use it (contracts/verifier). */
 export const VERIFIER_ID = "CAAXU7G2HU3S5JEVHJOGMPUJUHVVQE7VXZXKKQVASMUIUMFYP44ZV4RA";
+/** Example of a contract that uses the verifier: a membership paid with PayPal (contracts/pass). */
+export const PASS_ID = "CA5VWFPIZD6R4RGO5XNV7BNMLBVGUUWHDETO4DPBB657WXOMITO2PFFS";
 export const EXPERT = "https://stellar.expert/explorer/testnet";
 
 /** A seller who caps orders here and asks for no deposit is marked as good for a first order (Bisq Easy caps new trades too). */

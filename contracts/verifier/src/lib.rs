@@ -7,7 +7,10 @@
 //! What the caller still has to do, because only it knows its own orders:
 //! 1. compare `payee_hash`, `amount`, `currency` and `paid_at` with what it is owed;
 //! 2. compare `message` with its own order number, or a proof made for someone else's order will pass;
-//! 3. remember `id` and refuse it next time, or one payment will pay twice.
+//! 3. remember `id` and refuse it next time, or one payment will pay twice. Each contract keeps its own list, so give each
+//!    one a payment account of its own: two contracts paid through one account would both accept the same payment.
+//!
+//! `contracts/pass` is a whole example.
 #![no_std]
 use soroban_sdk::{contract, contracterror, contractimpl, contracttype, panic_with_error, Bytes, BytesN, Env, Vec};
 

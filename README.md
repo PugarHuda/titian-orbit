@@ -81,7 +81,8 @@ below was built after it, during **Stellar Hacks: Full Orbit**:
   ruling against that seller burns a quarter, paid to nobody, so a staged dispute earns nothing ([`contracts/vouch`](contracts/vouch/src/lib.rs)).
 - **A shop in one file.** [`shop.html`](https://titian-orbit.vercel.app/shop.html) takes a bank transfer and gets USDC with [`titian-sdk`](sdk), from any site.
 - **Take a bank payment in your own contract.** [`contracts/verifier`](contracts/verifier/src/lib.rs) ([`CAAXU7G2…`](https://stellar.expert/explorer/testnet/contract/CAAXU7G2HU3S5JEVHJOGMPUJUHVVQE7VXZXKKQVASMUIUMFYP44ZV4RA)) reads a zkTLS payment proof for any
-  Soroban contract: who was paid, how much, when, for which order. No admin and no storage; you name the attestors you trust. New, and only we have used it.
+  Soroban contract: who was paid, how much, when, for which order. No admin and no storage; you name the attestors you trust. Example: a membership paid with PayPal,
+  [`contracts/pass`](contracts/pass/src/lib.rs) ([`CA5VWFPI…`](https://stellar.expert/explorer/testnet/contract/CA5VWFPIZD6R4RGO5XNV7BNMLBVGUUWHDETO4DPBB657WXOMITO2PFFS)). Both are new, and only we have used them.
 - **Break it and keep the money.** [`/bounty`](https://titian-orbit.vercel.app/bounty) holds 25 testnet USDC for anyone who
   gets a false payment claim past the contract, on a rail whose signing key we do not have.
 
@@ -185,6 +186,7 @@ web/                   Next.js 16 app: buyer + seller UI and the SEP-1/10/12/24/
 extension/             Chrome extension: the PayPal proof in one click
 contracts/vouch/       USDC staked behind sellers, burned in part when the panel rules against them
 contracts/verifier/    reads a payment proof for any other contract
+contracts/pass/        example that uses the verifier: a membership paid with PayPal
 contracts/probe/       asks the live escrow about a proof, in simulation only
 sdk/                   a small JavaScript client for wallets and apps
 scripts/deploy-testnet.sh   build, test, deploy, seed
