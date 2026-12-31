@@ -145,7 +145,7 @@ open risks: [docs/real-vs-simulated.md](docs/real-vs-simulated.md).
   `gh attestation verify titian-ramp_v1.8.0.wasm -R PugarHuda/titian-orbit`
 - Escrow v1.7, until 2026-12-30: [`CBHIDPNA…`](https://stellar.expert/explorer/testnet/contract/CBHIDPNA2ZPH5YHLXFFEBHEMBR7GTCNEPKRMWNYAGIXQOQE3CTI6IJBK)
 - Escrow v1.6, until 2026-12-22, with that week's orders: [`CCNG43OD…`](https://stellar.expert/explorer/testnet/contract/CCNG43ODYFTWANQTSDJJEANOV22DHSSDMEIIC6IFWCURLUNMHJNO3GYB)
-- Demo video (2:40): https://youtu.be/1PdkjpwYUYM
+- Demo video (2:01): https://youtu.be/OrrhOFZodB0
 
 ## Run it
 
