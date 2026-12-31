@@ -15,7 +15,7 @@ const [cmd, member, file] = process.argv.slice(2);
 const pass = (await readClient(PASS_ID)) as unknown as Pass;
 const load = (f: string | URL) => { const p = JSON.parse(fs.readFileSync(f, "utf8")); return toProofArg(p.claim, [p.signature]); };
 /** Why the simulated call was refused, or null. The client hands back a contract's own error as a result, any other as an exception. */
-const refusal = (r: unknown) => (r as { isErr?(): boolean })?.isErr?.() ? String((r as { unwrapErr(): { message?: string } }).unwrapErr().message) : null;
+const refusal = (r: unknown) => (r as { isErr?(): boolean })?.isErr?.() ? String((r as { unwrapErr(): { message?: string } }).unwrapErr().message || "the contract gave no reason") : null;
 const day = (t: bigint) => new Date(Number(t) * 1000).toISOString().slice(0, 10);
 
 if (cmd === "message") {
