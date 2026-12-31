@@ -2,6 +2,7 @@
 //! that the club's PayPal account was paid, and asks the verifier (`contracts/verifier`) to read the proof.
 //!
 //! It is written as another project would write it: it knows the verifier by its address and its WASM file only.
+//! Step by step: `docs/use-the-verifier.md`.
 #![no_std]
 use soroban_sdk::{contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error, Address, Bytes, BytesN, Env};
 

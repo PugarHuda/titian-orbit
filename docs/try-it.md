@@ -19,9 +19,9 @@ below do the same by hand.
 5. `/stats` checks live that the contract holds every USDC it owes; `/disputes` shows the jury and its appeals.
    `/verify` re-checks any Reclaim claim in your browser (hash, signature, and the rail the contract has on record):
    press **Try the real PayPal proof**.
-6. `cargo test` in `contracts/ramp` (62 tests) verifies three real Reclaim proofs. Two of them were made on 2026-12-20
+6. `cargo test` in `contracts/ramp` (74 tests) verifies three real Reclaim proofs. Two of them were made on 2026-12-20
    against Reclaim's public attestor, and one of those is a PayPal payment.
-7. **A real rail, end to end** (on contract v1.5, 2026-12-22): offer #3 sells USDC for PayPal (sandbox) dollars. Order #38
+7. **A real rail, end to end** (on contract v1.5, 2026-12-22): offer #3 sold USDC for PayPal (sandbox) dollars. Order #38
    was paid with a 2.00 USD sandbox payment (`5KA25294KP0000708`). Reclaim's public attestor proved it, the proof
    went through the site's public relay (`/api/reclaim/callback`, which holds no say over the result), and the
    contract checked it and released the USDC 59 seconds after the payment, in tx

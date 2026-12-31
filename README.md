@@ -161,6 +161,7 @@ Build, deploy and journey commands: [`AGENTS.md`](AGENTS.md) and [docs/try-it.md
 |---|---|
 | [Try every feature](docs/try-it.md) | three-minute tour, by hand or by script |
 | [Test it for us](docs/testers.md) ([Indonesian](docs/testers.id.md)) | ten minutes, six tasks, what to write down |
+| [Take a PayPal payment in your own contract](docs/use-the-verifier.md) | from an empty folder to a deployed contract that uses the verifier |
 | [Run the second attestor](docs/run-an-attestor.md) | one container, so no single signer has to be trusted |
 | [Who it is for](docs/users.md) | the problem, the users, the numbers behind them |
 | [Similar projects](docs/similar.md) | who else does this, and where they are ahead |
