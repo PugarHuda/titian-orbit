@@ -34,7 +34,12 @@ const post = async (body: unknown) => {
   return r;
 };
 const QR = "00020126380014br.gov.bcb.pix0116test@example.com520400005303986540525.005802BR5913FULANO DE TAL6009SAO PAULO62070503***6304EC18";
-const q = await post({ action: "quote", country: process.env.COUNTRY ?? "BR", outcome: OUTCOME }); // COUNTRY=VN or ID for VietQR or QRIS
+const q = await post({ action: "quote", country: process.env.COUNTRY ?? "BR", outcome: OUTCOME }).catch((e: Error) => { // COUNTRY=VN or ID for VietQR or QRIS
+  // SKIP_IF_OFF=1 (live CI, not for Brazil): Gaian itself says it has no provider for this country now. Any other error still fails
+  if (!process.env.SKIP_IF_OFF || !/^Gaian cannot pay QR codes in [A-Z]{2} right now/.test(e.message)) throw e;
+  console.log(`::warning title=${process.env.COUNTRY} cash-out NOT tested::${e.message}`);
+  process.exit(0);
+});
 console.log("quote:", q.usdc, "USDC for", q.fiat, q.fiatCurrency, "| beneficiary:", JSON.stringify(q.beneficiary).slice(0, 160));
 // SEP7=1: pay what the SEP-7 link says, as a phone wallet would, and settle by memo alone
 const link = new URL(sep7Pay(q).replace("web+stellar:", "https://sep7.invalid/")).searchParams;

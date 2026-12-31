@@ -69,7 +69,7 @@ hours later one call needed 449 XLM, more than a transaction's fee field can hol
 
 How to check any contract, and what we learned: [storage-rent.md](storage-rent.md).
 
-What remains: the code and the instance are prepaid for 30 days, to 2027-01-21 ([`deploy.ts`](../web/scripts/deploy.ts)).
-After that, the first call restores them and pays for it. The CCTP hook shows why that
+What remains: the escrow, the backing contract, the CCTP hook and the probe are prepaid for 120 days, to late April 2027
+([`deploy.ts`](../web/scripts/deploy.ts)). After that, the first call restores them and pays for it. The CCTP hook shows why that
 matters: its own code extends its storage when under 6 days are left, and on 2026-12-22 that put 7,719 XLM on one buyer's
 call, which failed. It is prepaid too, and `deploy.ts <CONTRACT_ID>` does it for any contract. A mainnet deployment would extend them on a schedule.

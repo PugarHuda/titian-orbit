@@ -103,9 +103,17 @@ jobs:
         run: curl -fsS -X POST https://titian-orbit.vercel.app/api/liquidity && curl -fsS https://titian-orbit.vercel.app/api/liquidity
       - name: Cash out to a PIX QR through the Fystack treasury and Gaian, then through SEP-6 paid in XLM
         run: node scripts/cashout-wallet.ts https://titian-orbit.vercel.app
-      - name: Cash out to an Indonesian QRIS code (IDR) the same way
-        run: COUNTRY=ID SEP7=1 node scripts/cashout-wallet.ts https://titian-orbit.vercel.app
-      - name: Cash out to a Philippine QR Ph and a Thai PromptPay code
-        run: COUNTRY=PH node scripts/cashout-wallet.ts https://titian-orbit.vercel.app && COUNTRY=TH node scripts/cashout-wallet.ts https://titian-orbit.vercel.app
+      # Gaian's sandbox drops a country for days at a time. Only its own "this country is off" answer skips one, with a
+      # warning on the run; Brazil above is never skipped. Each step runs even when another failed, so none hides the next.
+      - name: Cash out to an Indonesian QRIS code (IDR) the same way (skipped with a warning if Gaian has IDR switched off)
+        if: "!cancelled()"
+        run: SKIP_IF_OFF=1 COUNTRY=ID SEP7=1 node scripts/cashout-wallet.ts https://titian-orbit.vercel.app
+      - name: Cash out to a Philippine QR Ph code
+        if: "!cancelled()"
+        run: SKIP_IF_OFF=1 COUNTRY=PH node scripts/cashout-wallet.ts https://titian-orbit.vercel.app
+      - name: Cash out to a Thai PromptPay code
+        if: "!cancelled()"
+        run: SKIP_IF_OFF=1 COUNTRY=TH node scripts/cashout-wallet.ts https://titian-orbit.vercel.app
       - name: Fystack policy as code (web/src/lib/fystack-policy.json) passes Fystack's validator, is active and names the current hot account
+        if: "!cancelled()"
         run: curl -fsS "https://titian-orbit.vercel.app/api/treasury?check=policy"
