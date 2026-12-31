@@ -70,8 +70,8 @@ below was built after it, during **Stellar Hacks: Full Orbit**:
 - **Contract v1.5.** A second oracle (RedStone and Reflector) that pauses orders on a depeg, payout to an exchange
   deposit (`M…`/`W…`), cargo-fuzz in CI, an attested build named in the Stellar Registry.
 - **Buy USDC on any website:** one script tag, [`embed.js`](web/public/embed.js).
-- **PayPal, for real.** A PayPal sandbox payment proven by Reclaim's public attestor settled order #38 on v1.5 in
-  [`c3de54a8…`](https://stellar.expert/explorer/testnet/tx/c3de54a8264c810ff8a8fe9e6fed90d24128f3ab63e55c82d542e373cedbaa4b).
+- **PayPal, for real.** A PayPal sandbox payment proven by Reclaim's public attestor settled order #79 on v1.8 in
+  [`e47c4f11…`](https://stellar.expert/explorer/testnet/tx/e47c4f112b88496ac87f163f5710ed72b87a3d185a3fc2e1fd8d9a46cf7c0306).
 
 - **Pay my QR.** [`/request`](https://titian-orbit.vercel.app/request) turns a PIX, QRIS or VietQR code into a link; whoever
   opens it pays from their own bank, and the code gets paid.
