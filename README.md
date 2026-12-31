@@ -80,6 +80,8 @@ below was built after it, during **Stellar Hacks: Full Orbit**:
 - **Back a seller you know.** On [`/back`](https://titian-orbit.vercel.app/back) people put USDC behind a new seller, and buyers see it. Each panel
   ruling against that seller burns a quarter, paid to nobody, so a staged dispute earns nothing ([`contracts/vouch`](contracts/vouch/src/lib.rs)).
 - **A shop in one file.** [`shop.html`](https://titian-orbit.vercel.app/shop.html) takes a bank transfer and gets USDC with [`titian-sdk`](sdk), from any site.
+- **Take a bank payment in your own contract.** [`contracts/verifier`](contracts/verifier/src/lib.rs) ([`CAAXU7G2…`](https://stellar.expert/explorer/testnet/contract/CAAXU7G2HU3S5JEVHJOGMPUJUHVVQE7VXZXKKQVASMUIUMFYP44ZV4RA)) reads a zkTLS payment proof for any
+  Soroban contract: who was paid, how much, when, for which order. No admin and no storage; you name the attestors you trust. New, and only we have used it.
 - **Break it and keep the money.** [`/bounty`](https://titian-orbit.vercel.app/bounty) holds 25 testnet USDC for anyone who
   gets a false payment claim past the contract, on a rail whose signing key we do not have.
 
@@ -168,7 +170,7 @@ Build, deploy and journey commands: [`AGENTS.md`](AGENTS.md) and [docs/try-it.md
 | [Security review](docs/security-review.md) · [Lessons](docs/lessons.md) · [Surviving a storage-rent spike](docs/storage-rent.md) · [Roadmap](docs/roadmap.md) | findings, notes, what is left |
 
 ```
-contracts/ramp/        Soroban escrow (Rust, soroban-sdk 30) + 62 tests
+contracts/ramp/        Soroban escrow (Rust, soroban-sdk 30) + 74 tests
   src/lib.rs           offers, intents, fulfill, panel disputes, bonds, remittances, limits, fee, Reflector band, SEP-24 status
   src/proof.rs         claim digest, JSON field reader, decimal parser (pure, no_std)
   src/test.rs          signed-claim tests incl. a real Reclaim production proof, and the escrow invariant fuzz test
@@ -182,6 +184,7 @@ web/                   Next.js 16 app: buyer + seller UI and the SEP-1/10/12/24/
   scripts/             seed, smoke test, SEP-24 wallet simulator, panel vote
 extension/             Chrome extension: the PayPal proof in one click
 contracts/vouch/       USDC staked behind sellers, burned in part when the panel rules against them
+contracts/verifier/    reads a payment proof for any other contract
 contracts/probe/       asks the live escrow about a proof, in simulation only
 sdk/                   a small JavaScript client for wallets and apps
 scripts/deploy-testnet.sh   build, test, deploy, seed

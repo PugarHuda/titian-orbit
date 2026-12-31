@@ -74,6 +74,7 @@ fails if one is missing or did not succeed. CI runs it weekly and on every chang
 | 42 | The live contract accepts the signature Reclaim's public attestor put on a real PayPal sandbox payment, and refuses the same proof with one digit changed | the last two checks of `npm run judge`, or **Try the real PayPal proof** on [`/verify`](https://titian-orbit.vercel.app/verify): errors #13 (another order's proof, so signature and recipe passed) and #11 (signature). A simulation through [`contracts/probe`](contracts/probe/src/lib.rs), [`CACCCMRL…`](https://stellar.expert/explorer/testnet/contract/CACCCMRLELJ6OMRGDFEUV555I2VQVSWQZK3S6HLBHVDSJ5EFAYR3F6HI) | v1.7 |
 | 43 | `titian-sdk` works from a page on another site | the `shop` check in [`ui-buy.mjs`](web/scripts/ui-buy.mjs), run by [`live.yml`](.github/workflows/live.yml) | v1.7 |
 | 44 | People can stake USDC behind a seller; a panel ruling against the seller burns a quarter, and a stake leaves only after 14 days' notice | stake on the test network: [`531f3801…`](https://stellar.expert/explorer/testnet/tx/531f380154bd05d149197055b64f057be3dc0edde44244dabbc43ba1924ce03a), repeated by [`vouch.ts`](web/scripts/vouch.ts); the burn is covered by the contract's tests only (`cargo test -p titian-vouch`), since no panel has ruled against a backed seller | [`CDOLAB3V…`](https://stellar.expert/explorer/testnet/contract/CDOLAB3VC2WI4WF6BAZCK27LBFJULLGHE2NVOHAPDOYEUW647LDK4BIX) |
+| 45 | Any Soroban contract can read a payment proof through a contract with no admin and no storage | `cargo test -p titian-verifier` reads a real PayPal sandbox payment signed by Reclaim, and refuses edits and untrusted signers; `cd web && node scripts/read-payment.ts` does it on testnet with no keys, against [`CAAXU7G2…`](https://stellar.expert/explorer/testnet/contract/CAAXU7G2HU3S5JEVHJOGMPUJUHVVQE7VXZXKKQVASMUIUMFYP44ZV4RA) | v0.1 |
 
 ## Not claimed
 
@@ -81,4 +82,5 @@ fails if one is missing or did not succeed. CI runs it weekly and on every chang
 - The "Titian Demo Bank" rail is simulated: its attestor is a test key the contract trusts for that rail only.
 - The PayPal extension has been run end to end by us, once, in a test Chromium. Nobody outside the team has installed it.
 - No live rail uses more than one attestor, and nobody outside the team runs one for Titian.
+- No other project uses the payment proof reader (claim 45), and nobody outside the team has reviewed it.
 - Fystack and Gaian move sandbox money. Nothing here runs on mainnet.

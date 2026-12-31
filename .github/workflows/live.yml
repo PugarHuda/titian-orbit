@@ -79,6 +79,8 @@ jobs:
       - run: npm ci
       - name: "The judge run (npm run judge): SEP-10, SEP-24, five forged proofs refused, one honest proof settled"
         run: npm run judge
+      - name: The standalone verifier reads a real PayPal proof and refuses it edited
+        run: node scripts/read-payment.ts
       - name: "Bank to QR (the escrow's release pays a PIX code), and an underpaid order released in part"
         run: node scripts/buy-extras.ts https://titian-orbit.vercel.app
       - name: SEP-24 deposit, from a wallet's side

@@ -9,6 +9,7 @@ How to build, test, run and deploy Titian. Plain commands, Stellar testnet only.
 | `contracts/ramp` | The Soroban escrow (Rust, soroban-sdk 30.1). `src/lib.rs` contract, `src/proof.rs` Reclaim claim check, `src/oracle.rs` price feeds, `src/tw.rs` Trustless Work, `src/test.rs` tests |
 | `contracts/vouch` | USDC people stake behind a seller; reads the escrow's record and burns a quarter per ruling against them |
 | `contracts/probe` | Simulation only: opens an order and offers it a proof in one call, so anyone can ask the live escrow about a real proof |
+| `contracts/verifier` | Reads a payment proof for any other contract: no admin, storage or token. Not used by the app; `node web/scripts/read-payment.ts` tries it |
 | `web` | Next.js 16 app: the SEP-1/6/10/12/24/31/38 anchor (`src/app/api`, `src/lib/anchor.ts`), the pages, the relayer |
 | `web/scripts` | Journey scripts that act as a wallet or a sending anchor over public HTTP; `judge.ts` is the one-command check |
 | `scripts` | Contract deploy scripts (`deploy-testnet.sh` for the current one) |
@@ -76,6 +77,7 @@ sequence number.
 
 - Escrow (v1.8, the app's contract): `CB34DL53APIQVU3TPM3AAXO2ESZN4RQOAODGPEL7X7QZTW4TRTA3UDB7`
 - Escrow v1.7 (until 2026-12-30): `CBHIDPNA2ZPH5YHLXFFEBHEMBR7GTCNEPKRMWNYAGIXQOQE3CTI6IJBK`
+- Payment proof verifier: `CAAXU7G2HU3S5JEVHJOGMPUJUHVVQE7VXZXKKQVASMUIUMFYP44ZV4RA`
 - Vouch: `CDOLAB3VC2WI4WF6BAZCK27LBFJULLGHE2NVOHAPDOYEUW647LDK4BIX` (for v1.7: `CDXSX44DCEFKUK3IB5JJHBXE55OEBEGGU3BGFEICEGZZ7CZXTWAH37IC`)
 - Probe: `CACCCMRLELJ6OMRGDFEUV555I2VQVSWQZK3S6HLBHVDSJ5EFAYR3F6HI`
 - Escrow v1.6 (2026-12-22): `CCNG43ODYFTWANQTSDJJEANOV22DHSSDMEIIC6IFWCURLUNMHJNO3GYB` ([docs/v16-testnet.md](docs/v16-testnet.md))

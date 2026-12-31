@@ -2044,6 +2044,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "titian-verifier"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "titian-vouch"
 version = "0.1.0"
 dependencies = [

@@ -22,6 +22,8 @@ export const BOUNTY = { offer: Number(process.env.NEXT_PUBLIC_BOUNTY_OFFER || 3)
 export const PROBE_ID = "CACCCMRLELJ6OMRGDFEUV555I2VQVSWQZK3S6HLBHVDSJ5EFAYR3F6HI";
 /** USDC staked behind sellers; a quarter is burned for each ruling against them (contracts/vouch). */
 export const VOUCH_ID = "CDOLAB3VC2WI4WF6BAZCK27LBFJULLGHE2NVOHAPDOYEUW647LDK4BIX";
+/** Reads a payment proof for any contract, trusting whom the caller names; the app itself does not use it (contracts/verifier). */
+export const VERIFIER_ID = "CAAXU7G2HU3S5JEVHJOGMPUJUHVVQE7VXZXKKQVASMUIUMFYP44ZV4RA";
 export const EXPERT = "https://stellar.expert/explorer/testnet";
 
 /** A seller who caps orders here and asks for no deposit is marked as good for a first order (Bisq Easy caps new trades too). */
