@@ -11,6 +11,7 @@ Open https://titian-orbit.vercel.app on your phone if you can.
 2. **Buy 5 USDC.** On `/buy` choose **Test wallet**, reserve 5 USDC and finish the order.
 3. **Try to cheat it.** On `/bounty`, take 5 USDC and try to get it with a false payment claim. If you do, it is yours.
 4. **Pay a QR code.** On `/buy` choose **Pay a QR code**, keep the sample code, and finish the order.
+   Leave the country on Brazil: Gaian, our payout partner, has Indonesian QRIS switched off at the moment.
 5. **Get your bill paid.** On `/request` make a link (keep the code empty for a sample), open it, and stop at the price.
    Who would you send that link to?
 6. **Sell.** Open `/sell` and stop when you would need a real wallet. What did you expect to happen there?

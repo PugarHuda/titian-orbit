@@ -1,62 +1,54 @@
-# Demo video script (about 3 minutes)
+# Demo video script (about 2 minutes 30, contract v1.8)
 
-Record at 1440×900, browser zoom 100%, a testnet wallet (Freighter or any the wallet kit lists) with a juror key from `.secrets.env` imported.
-Have a terminal open in `titian/web` for the last shot.
+Record at 1440×900, browser zoom 100%, interface in English, on https://titian-orbit.vercel.app. No wallet app or key is needed.
+Do one full practice run first: it warms the pages up and tops up the demo sellers.
 
 ## 0:00 – 0:20  The problem
 
-**Screen:** home page hero.
+**Screen:** home page.
 
-> "In most countries there is no Stellar anchor. Running one takes a licence, bank partners and capital. People
-> already trade USDC peer to peer on Telegram, but someone always has to trust a screenshot. Titian replaces that
-> screenshot with a proof the contract checks on-chain."
+> "Most countries have no Stellar anchor. People buy USDC from each other in chat groups, and someone has to trust a
+> screenshot of a bank transfer. Titian replaces the screenshot with a proof that a contract checks."
 
-## 0:20 – 1:05  Buy USDC with a bank transfer
+## 0:20 – 1:05  Buy, and try to cheat
 
-1. Press **Test wallet**. Point at the note: *0 XLM, Titian paid the reserve* (sponsored reserves).
-2. Point at the seller row: price vs the Reflector oracle, sales, average release time, disputes lost.
-3. **Reserve 10 USDC.** The pay card shows the IBAN, the amount and a SEPA QR code.
-4. **Send … and prove it.** Open **See the settlement on Stellar Expert** and show the checklist: attestor signature,
-   amount, payee hash, order id, payment never used before.
+**Screen:** `/buy`.
 
-> "The contract rebuilds the Reclaim claim hash, recovers the attestor signature with secp256k1, and only then
-> releases the USDC. A real Reclaim production proof is in the test suite."
+1. **Test wallet**, then **Reserve 10 USDC**.
+2. Open **Try to cheat the contract first** and press two or three attacks. Each refusal names the check that failed.
+3. **Send … and prove it**. Open **See the settlement on Stellar Expert**.
 
-## 1:05 – 1:45  Send money home: two peer-to-peer legs
+> "The seller's USDC is locked in the contract. An edited amount or someone else's payment is refused. The right proof
+> releases it. This bank is a demo bank, on testnet."
 
-1. **Buy more**, then **Send to someone's bank**, BRL, `pix:familia@banco.br`. Reserve, pay in EUR, prove.
-2. The done screen says the USDC is now a BRL cash-out offer.
-3. Switch to **Pay in BRL** and open **Compare all sellers**: the new offer is at the oracle rate. Pick it, reserve:
-   the pay card shows the family's Pix key and a Pix QR code.
+## 1:05 – 1:30  Pay a QR code from a bank
 
-> "Europe to Brazil with no licensed company in the middle: one P2P leg in, one P2P leg out, the escrow in between."
+**Screen:** `/buy` again, **Pay a QR code**, country Brazil, sample code. **Price this QR**, reserve, prove, wait for *The QR is paid*.
 
-## 1:45 – 2:30  When the proof fails: the panel
+> "The same transfer can pay a Brazilian PIX code. The escrow pays the anchor's account, and Gaian's sandbox pays the code."
 
-1. On that BRL order press **I paid but the proof fails**. Add a note: *Paid by Pix at 10:15, end-to-end id E1234*.
-2. Open **/disputes**: the order, the note, *Votes: 0 / 0 (2 of 3 decide)*.
-3. `/disputes` lists the three jurors drawn for the order. Vote **Pay the buyer** in the wallet, or in the terminal: `node scripts/vote.ts <order> buyer 2` (votes with the next two drawn jurors whose keys are in `.secrets.env`).
-4. Refresh: the order is gone. Open **/receipts**: the two votes, the release, and *seller lost … of bond*.
+## 1:30 – 1:55  A payment proof we did not sign
 
-> "Disputes go to a 2-of-3 panel that can only pick buyer or seller. A seller who loses pays 10% of the order
-> from their bond to the buyer."
+**Screen:** `/verify`, **Try the real PayPal proof**. Then the [release of order #79](https://stellar.expert/explorer/testnet/tx/e47c4f112b88496ac87f163f5710ed72b87a3d185a3fc2e1fd8d9a46cf7c0306).
 
-## 2:30 – 2:50  It is a real anchor
+> "This one is a PayPal sandbox payment, signed by Reclaim's public attestor, not by us. It released the USDC of order 79."
 
-**Screen:** https://demo-wallet.stellar.org with asset `USDC` / `titian-orbit.vercel.app`, or the README screenshot of
-the completed deposit. Optionally run `node scripts/sep24-wallet.ts https://titian-orbit.vercel.app`.
+## 1:55 – 2:15  Other contracts can use it
 
-> "To any Stellar wallet Titian is a normal SEP-24 anchor: SEP-1, 10, 12, 24, 31 and 38, with no database. Every
-> deposit's status lives in the contract."
+**Screen:** a terminal in `web/`: `node scripts/pass.ts`. Then the [first membership](https://stellar.expert/explorer/testnet/tx/a5d264131e79f202d20d01dfae91dbcbc8493b2e63ab74ccedf4fb18bc80b97b).
 
-## 2:50 – 3:00  Close
+> "The proof reader is also a contract of its own. Our example sells a 30-day membership for a PayPal payment, and refuses a
+> real proof that was made for another order."
 
-**Screen:** README "Safety nets" table.
+## 2:15 – 2:30  Close
 
-> "33 contract tests, including a 600-step fuzz test showing the escrow always holds every seller's USDC, bond and juror stake. /stats checks the same thing live.
-> Titian: a footbridge between your bank and Stellar."
+**Screen:** `/disputes`, then `/stats`.
 
-## Before recording
+> "If a proof fails, three jurors decide, drawn by a public drand round. Everything here is testnet, not audited, and the code is
+> open. Titian: a footbridge between your bank and Stellar."
 
-- Run `node scripts/seed.mjs` if the offers are low (the BRL offer the remittance creates is only a few USDC).
-- The `/receipts` page reads about a week of ledgers, so it takes a few seconds to load.
+## Before publishing
+
+- Say "demo bank", "sandbox" and "testnet" aloud, as above. [real-vs-simulated.md](real-vs-simulated.md) has the full list.
+- Do not show `.secrets.env`, the PayPal account or other browser tabs.
+- After uploading, change the video link in `README.md` and on DoraHacks.
