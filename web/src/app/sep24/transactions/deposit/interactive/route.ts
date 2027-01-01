@@ -1,5 +1,5 @@
 import { newTxId, signJwt, verifyJwt, verifySession } from "@/lib/anchor";
-import { body, fail, json, kv, originOf } from "@/lib/http";
+import { body, fail, json, kv, originOf, toStroops } from "@/lib/http";
 
 export async function POST(req: Request) {
   const auth = verifySession(req);
@@ -8,6 +8,7 @@ export async function POST(req: Request) {
   if (b.asset_code !== "USDC") return fail("only USDC deposits are supported");
   const account = auth.sub;
   if (b.account && b.account !== account) return fail("account does not match SEP-10 token");
+  if (b.amount && !toStroops(b.amount)) return fail("amount must be a positive number with at most 7 decimals");
   // a SEP-38 firm quote pins the offer and the size
   let preset = b.amount ? `&amount=${encodeURIComponent(b.amount)}` : "";
   if (b.quote_id) {

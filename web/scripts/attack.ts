@@ -57,6 +57,20 @@ for (const offerId of [-1, 1.5, "abc", 1e30, null, 99_999_999]) {
   check(`offer ${JSON.stringify(offerId)}`, refused(r), r);
 }
 
+// the standard endpoints a wallet calls: broken bodies, odd amounts, another account's record
+for (const b of ["{oops", "null", "[]"]) for (const path of ["/sep24/transactions/deposit/interactive", "/sep24/transactions/withdraw/interactive", "/sep38/quote", "/sep31/transactions", "/auth"]) {
+  const r = await call("POST", path, b, buyer.token);
+  check(`${path} refuses ${b}`, refused(r), r);
+}
+for (const kind of ["deposit", "withdraw"]) for (const amount of ["-5", "0", "1e9", "abc"]) {
+  const r = await call("POST", `/sep24/transactions/${kind}/interactive`, JSON.stringify({ asset_code: "USDC", amount }), buyer.token);
+  check(`a SEP-24 ${kind} of ${amount}`, refused(r), r);
+}
+const wipe = await call("DELETE", `/kyc/customer/${buyer.account}`, undefined, thief.token);
+check("a stranger deletes the buyer's customer record", refused(wipe), wipe);
+const huge = await call("GET", `/api/intent?id=${"9".repeat(50)}`);
+check("an order number with fifty digits", refused(huge), huge);
+
 // 3. two reservations at the same moment give one order
 const two = await Promise.all([reserve({}), reserve({})]);
 const ids = new Set(two.map((r) => r.j.intentId).filter((x) => x !== undefined)), id = Number([...ids][0]);

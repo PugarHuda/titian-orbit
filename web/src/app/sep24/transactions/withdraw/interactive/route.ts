@@ -1,7 +1,7 @@
 // SEP-24 withdrawal: the interactive page turns the wallet's USDC into a cash-out offer that
 // pays the account holder's bank. A local buyer pays that bank, proves it, and takes the USDC.
 import { newTxId, signJwt, verifyJwt, verifySession } from "@/lib/anchor";
-import { body, fail, json, kv, originOf } from "@/lib/http";
+import { body, fail, json, kv, originOf, toStroops } from "@/lib/http";
 
 export async function POST(req: Request) {
   const auth = verifySession(req);
@@ -10,6 +10,7 @@ export async function POST(req: Request) {
   if (b.asset_code !== "USDC") return fail("only USDC withdrawals are supported");
   const account = auth.sub;
   if (b.account && b.account !== account) return fail("account does not match SEP-10 token");
+  if (b.amount && !toStroops(b.amount)) return fail("amount must be a positive number with at most 7 decimals");
   const id = newTxId(account, "withdrawal");
   await kv([["LPUSH", `titian:s24:${account}`, id], ["LTRIM", `titian:s24:${account}`, "0", "49"]]);
   const token = signJwt({ sub: account, txid: id, kind: "withdrawal" }, 3600, originOf(req));

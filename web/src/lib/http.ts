@@ -33,11 +33,11 @@ export function toStroops(v: unknown): bigint | null {
   return BigInt(i) * 10_000_000n + BigInt(f.padEnd(7, "0"));
 }
 
-/** Reads JSON or form-encoded bodies (SEP-24 wallets send either). */
+/** Reads JSON or form-encoded bodies (SEP-24 wallets send either); a broken one reads as empty, as in bodyOf. */
 export async function body(req: Request): Promise<Record<string, string>> {
   const ct = req.headers.get("content-type") ?? "";
-  if (ct.includes("application/json")) return req.json();
-  const f = await req.formData();
+  if (ct.includes("application/json")) return bodyOf(req);
+  const f = await req.formData().catch(() => new FormData());
   return Object.fromEntries([...f.entries()].map(([k, v]) => [k, String(v)]));
 }
 
