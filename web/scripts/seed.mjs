@@ -99,10 +99,10 @@ if (!(await horizon.loadAccount(adminPub)).balances.some((x) => x.asset_code ===
   console.log("admin USDC trustline added");
 }
 
-// EUR floats at oracle +1% (never stale); BRL is a fixed price 1.5% over today's rate
+// both float at oracle +1%: a fixed price leaves the contract's 3% band when the rate moves, and `npm run judge` buys here
 const sellers = [
   { secret: env.SELLER_EUR_SECRET, currency: "EUR", payee: "DE89-3704-0044-0532-0130-00", premium: 1.01, float: 100 },
-  { secret: env.SELLER_BRL_SECRET, currency: "BRL", payee: "pix:loja-da-ana@titian.demo", premium: 1.015, float: null },
+  { secret: env.SELLER_BRL_SECRET, currency: "BRL", payee: "pix:loja-da-ana@titian.demo", premium: 1.01, float: 100 },
   // paid in PayPal sandbox dollars to the sandbox business account, at 1.00 USD per USDC
   { secret: env.SELLER_EUR_SECRET, currency: "USD", payee: "sb-3r5va54676617@business.example.com", premium: 1, float: null, provider: "paypal", amount: 50 },
   // the /bounty prize: a PayPal payee at a reserved TLD, which no honest payment can reach (config.ts BOUNTY)
