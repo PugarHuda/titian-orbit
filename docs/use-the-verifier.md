@@ -1,5 +1,8 @@
 # Take a PayPal payment in your own Soroban contract
 
+Try it first, with nothing to install: [`/verify`](https://titian-orbit.vercel.app/verify) asks the verifier about a real PayPal proof, then
+about the same proof with the amount changed.
+
 [`contracts/verifier`](../contracts/verifier/src/lib.rs) reads a zkTLS payment proof and tells your contract what was paid. This page
 takes you from an empty folder to a deployed contract that sells a 30-day membership for a PayPal payment.
 

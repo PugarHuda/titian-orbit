@@ -97,7 +97,25 @@ async function language() {
     process.exitCode = 1;
   }
 }
+/** /verify: the verifier contract reads a real PayPal proof, and refuses it with one digit changed. */
+async function verify() {
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-US" })).newPage();
+  try {
+    await page.goto(`${base}/verify`);
+    await page.getByRole("button", { name: "Try the real PayPal proof" }).click();
+    await page.getByText(/^Paid 2\.00 USD on 2026-12-22, for order 38/).waitFor({ timeout: 60_000 });
+    await page.getByRole("button", { name: "Now change the amount" }).click({ timeout: 60_000 });
+    await page.getByText("Refused.", { exact: true }).waitFor({ timeout: 60_000 });
+    console.log("verify: the verifier contract read a real proof and refused it edited");
+  } catch (e) {
+    await page.screenshot({ path: "ui-verify.png", fullPage: true });
+    console.error(`verify: ${e.message}`);
+    process.exitCode = 1;
+  }
+}
+
 const withXlm = () => buy("phone, 1 USDC as XLM", { width: 390, height: 844 }, false, "/buy", true);
-// ONLY=xlm runs that order alone
-await Promise.all(process.env.ONLY === "xlm" ? [withXlm()] : [language(), shop(), bounty(), withXlm(), buy("phone, plain order", { width: 390, height: 844 }, false), buy("desktop, bank to QR", { width: 1280, height: 900 }, true, "/request")]);
+// ONLY=xlm or ONLY=verify runs that one alone
+const only = { xlm: withXlm, verify }[process.env.ONLY];
+await Promise.all(only ? [only()] : [language(), verify(), shop(), bounty(), withXlm(), buy("phone, plain order", { width: 390, height: 844 }, false), buy("desktop, bank to QR", { width: 1280, height: 900 }, true, "/request")]);
 await browser.close();

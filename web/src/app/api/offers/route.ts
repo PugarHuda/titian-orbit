@@ -2,7 +2,8 @@ import { anchorKeypair } from "@/lib/anchor";
 import { demoSellerKey } from "@/lib/escrow";
 import { RAILS, VOUCH_ID } from "@/lib/config";
 import { json } from "@/lib/http";
-import { connection } from "next/server";
+import { after, connection } from "next/server";
+import { keepFalling } from "@/lib/dutch";
 import { buyerDeposits, listOffers, readClient } from "@/lib/ramp";
 import { contractError } from "@/lib/relay";
 
@@ -14,6 +15,7 @@ export async function GET(req: Request) {
   const seller = new URL(req.url).searchParams.get("seller");
   const [all, c] = await Promise.all([listOffers(!!seller), readClient()]);
   const offers = seller ? all.filter((o) => o.seller === seller) : all;
+  after(() => keepFalling(offers).catch((e) => console.error("falling prices", e)));
   const [cfgR, poolR] = await Promise.all([c.config(), c.pool()]);
   const cfg = cfgR.result;
   const currencies = [...new Set(offers.map((o) => o.currency))];

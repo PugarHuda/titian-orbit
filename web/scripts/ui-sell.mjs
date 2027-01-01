@@ -50,6 +50,19 @@ try {
   await page.getByRole("button", { name: "Set the price" }).click();
   await page.getByText(/now sells at the oracle rate \+0\.5%/).waitFor({ timeout: 60_000 });
   console.log("sell: a price manager moved the price, and could not go under the floor");
+  await page.getByLabel(/^Start, %/).fill("1.5");
+  await page.getByLabel(/^End, %/).fill("0.1");
+  await page.getByLabel("Over how many hours").fill("0.5");
+  await page.getByRole("button", { name: "Let the price fall" }).click();
+  await page.getByText(/now starts at \+1\.5% and falls to \+0\.1%/).waitFor({ timeout: 120_000 });
+  const listed = async () => (await (await fetch(`${base}/api/offers?seller=${kp.publicKey()}`)).json()).offers.find((o) => o.id === mine.id).premiumBps;
+  const opening = await listed();
+  assert.ok(opening <= 150 && opening > 10, `premium ${opening}`);
+  // looking at the offers is what moves the price: at most once a minute, so this waits for two looks
+  let now = opening;
+  for (let n = 0; n < 18 && now >= opening; n++) { await new Promise((r) => setTimeout(r, 5000)); now = await listed(); }
+  assert.ok(now < opening, "the price did not fall");
+  console.log(`sell: the price falls by itself, ${opening / 100}% then ${now / 100}% over the oracle rate`);
   // a large order in two bank transfers: five wallet signatures, then the page its buyer gets
   await page.getByText("Large order for one buyer: Trustless Work escrow").click();
   await page.getByLabel("Buyer's Stellar account").fill(offers.find((o) => o.seller !== kp.publicKey()).seller);

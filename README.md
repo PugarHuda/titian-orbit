@@ -84,7 +84,7 @@ below was built after it, during **Stellar Hacks: Full Orbit**:
   Soroban contract: who was paid, how much, when, for which order. No admin and no storage; you name the attestors you trust. Example: a membership paid with PayPal,
   [`contracts/pass`](contracts/pass/src/lib.rs) ([`CA5VWFPI…`](https://stellar.expert/explorer/testnet/contract/CA5VWFPIZD6R4RGO5XNV7BNMLBVGUUWHDETO4DPBB657WXOMITO2PFFS)). Both are new, and only we have used them.
 - **Plug-in contracts.** The escrow did not change for these two: an offer whose price falls until somebody buys ([`contracts/dutch`](contracts/dutch/src/lib.rs), [`CDTINLQP…`](https://stellar.expert/explorer/testnet/contract/CDTINLQPVWIZFDOCJKXYRAC4IIV4YKDKIMZCGRKPLZQP43EBOZ4SCK5H)),
-  and an order that pays out USDC plus some XLM for fees, swapped on Soroswap ([`contracts/swap-hook`](contracts/swap-hook/src/lib.rs), [`CD6N32TA…`](https://stellar.expert/explorer/testnet/contract/CD6N32TAOMDXK5YUVMHQAFX4NDTYBBUUTPSUVUNR7DCBBUNFWGALJHSJ)). The second is an option on [`/buy`](https://titian-orbit.vercel.app/buy); the first runs from a script.
+  and an order that pays out USDC plus some XLM for fees, swapped on Soroswap ([`contracts/swap-hook`](contracts/swap-hook/src/lib.rs), [`CD6N32TA…`](https://stellar.expert/explorer/testnet/contract/CD6N32TAOMDXK5YUVMHQAFX4NDTYBBUUTPSUVUNR7DCBBUNFWGALJHSJ)). A seller starts the first under "Price managers" on [`/sell`](https://titian-orbit.vercel.app/sell); the second is an option on [`/buy`](https://titian-orbit.vercel.app/buy).
 - **Break it and keep the money.** [`/bounty`](https://titian-orbit.vercel.app/bounty) holds 25 testnet USDC for anyone who
   gets a false payment claim past the contract, on a rail whose signing key we do not have.
 

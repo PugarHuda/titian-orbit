@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import { keccak256, toUtf8Bytes, verifyMessage } from "ethers";
-import { askEscrow, VERDICTS } from "@/lib/probe";
+import { askEscrow, edited, VERDICTS } from "@/lib/probe";
+import { type Payment, readPayment } from "@/lib/readPayment";
 import { listOffers, readClient } from "@/lib/ramp";
+import { EXPERT, VERIFIER_ID } from "@/lib/config";
 import { useT } from "./Lang";
 
 type Claim = { provider: string; parameters: string; context: string; owner: string; timestampS: number; epoch: number };
@@ -28,10 +30,11 @@ export function Verify() {
   const [raw, setRaw] = useState("");
   const [checks, setChecks] = useState<Check[] | null>(null);
   const [fields, setFields] = useState<Record<string, string> | null>(null);
+  const [read, setRead] = useState<Payment | string | null>(null); // what contracts/verifier answers
   const [busy, setBusy] = useState(false);
 
   async function run(text = raw) {
-    setBusy(true); setChecks(null); setFields(null);
+    setBusy(true); setChecks(null); setFields(null); setRead(null);
     const out: Check[] = [];
     try {
       const { claim, signatures } = parse(text);
@@ -59,6 +62,8 @@ export function Verify() {
       out.push(ctx.contextMessage
         ? { ok: true, text: t("Bound to order #{id} on the contract it was made for: it cannot settle any other order", { id: ctx.contextMessage }) }
         : { ok: false, text: t("No order id in the claim: the contract would refuse it") });
+      // any project can call this one; the rail named here only says which attestors and recipe to trust
+      if (signatures.length === 1) setRead(await readPayment({ claim, signature: signatures[0] }, matched || "paypal").catch((e) => String((e as Error).message ?? e)));
       // the checks above are ours; this one is the contract's own answer
       const offer = matched && signatures.length === 1 ? (await listOffers()).find((o) => o.provider === matched) : undefined;
       if (offer) {
@@ -78,6 +83,13 @@ export function Verify() {
     run(t);
   }
 
+  /** The pasted proof with one digit of the amount changed after signing. */
+  async function tamper() {
+    const { claim, signatures } = parse(raw), x = JSON.stringify(edited({ claim, signature: signatures[0] }), null, 1);
+    setRaw(x);
+    run(x);
+  }
+
   return (
     <div className="two">
       <section className="panel">
@@ -86,6 +98,7 @@ export function Verify() {
         <div className="actions">
           <button className="btn light" disabled={busy || !raw.trim()} onClick={() => run()}>{t(busy ? "Checking…" : "Verify")}</button>
           <button className="btn ghost" disabled={busy} onClick={example}>{t("Try the real PayPal proof")}</button>
+          {read !== null && typeof read !== "string" && <button className="btn ghost" disabled={busy} onClick={tamper}>{t("Now change the amount")}</button>}
         </div>
         <p className="note">{t("The example proves the PayPal sandbox payment behind order #38 on contract v1.5 (2026-12-22).")}</p>
         {checks && (
@@ -101,6 +114,19 @@ export function Verify() {
           <table className="kv" style={{ fontSize: "0.85rem", wordBreak: "break-all" }}>
             <tbody>{Object.entries(fields).map(([k, v]) => <tr key={k}><td>{k}</td><td><code>{String(v)}</code></td></tr>)}</tbody>
           </table>
+        )}
+        {read !== null && (
+          <>
+            <h2>{t("What your own contract would get")}</h2>
+            {typeof read === "string"
+              ? <p className="sub"><b>{t("Refused.")}</b> {t("The verifier contract found no trusted signature on these bytes, so your contract would stop here.")}</p>
+              : <p className="sub">{t("Paid {a} {c} on {d}, for order {o}. Payment id {p}….", { a: read.amount.toFixed(2), c: read.currency, d: read.paidAt.slice(0, 10), o: read.message, p: read.id.slice(0, 12) })}</p>}
+            <p className="sub">
+              {t("Asked just now: a contract with no admin and no storage, which any Soroban contract can call.")}{" "}
+              <a href={`${EXPERT}/contract/${VERIFIER_ID}`} target="_blank" rel="noreferrer">{VERIFIER_ID.slice(0, 8)}…</a>{" · "}
+              <a href="https://github.com/PugarHuda/titian-orbit/blob/main/docs/use-the-verifier.md" target="_blank" rel="noreferrer">{t("Use it in your contract")}</a>
+            </p>
+          </>
         )}
         <p className="note">
           {t("On-chain the contract also checks the amount against the order, the payee against the seller's hashed account, the time against the order's creation, and that the payment id was never used before.")}

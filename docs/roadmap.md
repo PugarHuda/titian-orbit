@@ -44,7 +44,6 @@
 - **Encrypted chat per order** (buyer and seller exchange X25519 keys derived from their wallets and post ciphertext
   to the anchor). Not built: the sealed payee box already covers the one secret an order needs, and chat adds
   moderation questions a hackathon should not answer in a hurry.
-- **A button for the falling price.** [`contracts/dutch`](../contracts/dutch/src/lib.rs) is live and works with the escrow as it is, but only from a script.
 - **zk-email (DKIM) proofs** of bank notification emails, for banks that no attestor can log in to. The escrow accepts
   attestor signatures (secp256k1) only, so an RSA-signed email needs a new contract version and an audit of its parser.
 - **A second attestor run by someone else** ([how to run it](run-an-attestor.md)), so rails can require 2-of-2 instead of trusting Reclaim alone. The contract
