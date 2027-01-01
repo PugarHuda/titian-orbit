@@ -56,6 +56,9 @@ export function readQr(text: string): { country: string; name: string; amount: s
   return { country: f["58"] ?? "", name: f["59"] ?? "", amount: f["54"] ?? "" };
 }
 
+/** Gaian's sandbox prices any text, so a typing mistake would be paid: every route that takes a QR code asks readQr first. */
+export const NOT_A_QR = "That is not a complete payment QR code: its checksum does not match. Copy the whole text.";
+
 /** "Pay my QR" links: the request sits in the #fragment, which a browser does not send to the server. */
 export type Ask = { country: string; qr: string; amount: string };
 export const askLink = (origin: string, a: Ask) => `${origin}/buy#${new URLSearchParams({ pay: a.country, ...(a.qr ? { qr: a.qr } : {}), ...(a.amount ? { amount: a.amount } : {}) })}`;

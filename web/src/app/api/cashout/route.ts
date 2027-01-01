@@ -10,6 +10,7 @@
 //   GET  ?sweep      -> ends cash-outs nobody came back to (daily, vercel.json)
 //   GET  ?memo=tq-…    -> that cash-out, with its refill's live Fystack status
 //   GET  ?account=G…   -> that account's last cash-outs (its own SEP-10 session only)
+import { NOT_A_QR, readQr } from "@/lib/payQr";
 import { after } from "next/server";
 import { Address, Contract, Keypair, nativeToScVal } from "@stellar/stellar-sdk";
 import { anchorKeypair, verifySession } from "@/lib/anchor";
@@ -57,10 +58,11 @@ export async function POST(req: Request) {
     const s = verifySession(req);
     if (!s) return fail("sign in with SEP-10 first", 401);
     if (b.action === "route") return await route(s.sub, b);
+    const country = marketOf(b.country), m = MARKETS[country];
+    const qr = b.qr ? String(b.qr).trim() : m.sample;
+    if (qr.length > 600 || !readQr(qr)) return fail(NOT_A_QR);
     const busy = await cashoutLimited(s.sub, ipOf(req));
     if (busy) return fail(busy, 429);
-    const country = marketOf(b.country), m = MARKETS[country];
-    const qr = typeof b.qr === "string" && b.qr.length < 600 ? b.qr : m.sample;
     const amount = Number(b.amount ?? m.amount);
     if (!(amount > 0) || amount > m.max) return fail("amount out of range");
     // via "cctp": the USDC is burned on Base or Arc towards `to`, an M… address, instead of sent with a memo

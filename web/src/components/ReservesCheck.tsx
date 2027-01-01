@@ -19,7 +19,7 @@ export function ReservesCheck() {
   const [lines, setLines] = useState<Line[] | null>(null);
   const [busy, setBusy] = useState(false);
 
-  async function check() {
+  async function check(again = false) {
     setBusy(true);
     try {
       const [tr, toml] = await Promise.all([fetch("/api/treasury").then((r) => r.json()), fetch("/.well-known/stellar.toml").then((r) => r.text())]);
@@ -34,6 +34,8 @@ export function ReservesCheck() {
         ...p.liabilities.seller_vaults.map((v: { address: string; on_ledger: number }) => ["seller vault", v.address, v.on_ledger] as [string, string, number]),
       ];
       const seen = await Promise.all(rows.map(([, a]) => usdcOf(a, issuer)));
+      // a payment that landed between the signature and this look is not a shortfall: look once more
+      if (!again && rows.some(([, , said], i) => Math.abs(seen[i] - said) >= 1e-7)) { await new Promise((r) => setTimeout(r, 4000)); return await check(true); }
       const own = seen[0] + seen[1], owed = seen.slice(2).reduce((n, x) => n + x, 0);
       setLines([
         { ok: signer === key, text: `${t("signer is this anchor's SIGNING_KEY (stellar.toml)")}` },
@@ -50,7 +52,7 @@ export function ReservesCheck() {
 
   return (
     <>
-      <button type="button" className="btn light wide mt" disabled={busy} onClick={check}>{t(busy ? "Checking…" : "Check the reserves myself (signature + ledger)")}</button>
+      <button type="button" className="btn light wide mt" disabled={busy} onClick={() => check()}>{t(busy ? "Checking…" : "Check the reserves myself (signature + ledger)")}</button>
       {lines && <ul className="checks mt" aria-live="polite">{lines.map((l, i) => <li key={i} className={l.ok ? "yes" : "no"}>{l.text}</li>)}</ul>}
     </>
   );

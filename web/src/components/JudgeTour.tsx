@@ -16,13 +16,17 @@ type Offer = { id: number; provider: string; seller: string; currency: string; a
 type Offers = { offers: Offer[]; jurorStake?: number; pool?: string[] };
 const ATTACKS = ["underpay", "stranger", "other", "old", "forge"] as const;
 
+// an answer that never comes ends the run with a reason, where it used to spin for good; the slowest call, a cash-out, has 120 s
+const ask = (url: string, o?: RequestInit) => fetch(url, { ...o, signal: AbortSignal.timeout(130_000) }).catch((e: Error) => {
+  throw new Error(`${new URL(url, location.href).pathname} ${e.name === "TimeoutError" ? "did not answer in two minutes" : "could not be reached"}; run it again in a minute`);
+});
 // a timed-out or crashed function answers with an empty or HTML body: say which call and its status
 const body = async (x: Response) => {
   const t = await x.text();
   try { return JSON.parse(t); } catch { throw new Error(`${new URL(x.url).pathname} answered HTTP ${x.status}${t ? "" : " with no body"}; run it again in a minute`); }
 };
 const post = async <T,>(url: string, b: unknown): Promise<T> => {
-  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then(body);
+  const r = await ask(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then(body);
   if (r.error) throw new Error(r.error);
   return r;
 };
@@ -42,7 +46,7 @@ export function JudgeTour() {
       const kp = Keypair.random();
       const h = new Horizon.Server(HORIZON_URL);
       const usdc = new Asset("USDC", USDC_ISSUER);
-      if (!(await fetch(`https://friendbot.stellar.org?addr=${kp.publicKey()}`)).ok) throw new Error("Friendbot did not fund the account, try again");
+      if (!(await ask(`https://friendbot.stellar.org?addr=${kp.publicKey()}`)).ok) throw new Error("Friendbot did not fund the account, try again");
       const setup = new TransactionBuilder(await h.loadAccount(kp.publicKey()), { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
         .addOperation(Operation.changeTrust({ asset: usdc }))
         .addOperation(Operation.pathPaymentStrictReceive({ sendAsset: Asset.native(), sendMax: "500", destination: kp.publicKey(), destAsset: usdc, destAmount: "20" }))
@@ -53,7 +57,7 @@ export function JudgeTour() {
       add({ title: "Test wallet", text: `${kp.publicKey().slice(0, 6)}… funded, 20 test USDC from the DEX, signed in with SEP-10.`, ok: true, link: [`${EXPERT}/account/${kp.publicKey()}`, "account"] });
 
       // 2. reserve a seller's USDC
-      const { offers, jurorStake = 10, pool = [] } = await fetch("/api/offers").then(body) as Offers;
+      const { offers, jurorStake = 10, pool = [] } = await ask("/api/offers").then(body) as Offers;
       const fit = (n: number) => offers.find((o) => o.currency === "EUR" && o.gated && !o.paused && o.available >= n && n >= o.min && (!o.max || n <= o.max));
       const offer = fit(5);
       if (!offer) throw new Error("no EUR seller can fill 5 USDC right now");
@@ -73,7 +77,7 @@ export function JudgeTour() {
       // the demo bank's key is ours, so put a proof we could not have signed in front of the same contract
       const pp = offers.find((o) => o.provider === "paypal");
       if (pp) {
-        const real = await fetch("/proofs/paypal.json").then(body);
+        const real = await ask("/proofs/paypal.json").then(body);
         const [genuine, altered] = await Promise.all([askEscrow(real, pp.id), askEscrow(edited(real), pp.id)]);
         add({ title: "A real PayPal proof", text: `Reclaim's public attestor signed this one, for a PayPal sandbox payment. Contract: ${VERDICTS[genuine] ?? `error ${genuine}`}. With one digit changed: ${VERDICTS[altered] ?? `error ${altered}`}.`, ok: genuine === 13 && altered === 11, link: ["/rails", "who each rail trusts"] });
       }
@@ -89,7 +93,7 @@ export function JudgeTour() {
 
       // 7. cash out the way an API wallet does it (SEP-6): USDC to the anchor with a memo
       const auth = { authorization: `Bearer ${jwt}` };
-      const w = await fetch("/sep6/withdraw?asset_code=USDC&funding_method=PIX&amount=5&dest=" + encodeURIComponent(`pix:judge-${Date.now()}@titian.demo`), { headers: auth }).then(body);
+      const w = await ask("/sep6/withdraw?asset_code=USDC&funding_method=PIX&amount=5&dest=" + encodeURIComponent(`pix:judge-${Date.now()}@titian.demo`), { headers: auth }).then(body);
       if (w.error) throw new Error(w.error);
       const pay = new TransactionBuilder(await h.loadAccount(kp.publicKey()), { fee: BASE_FEE, networkPassphrase: PASSPHRASE })
         .addOperation(Operation.payment({ destination: w.account_id, asset: usdc, amount: "5" }))
@@ -100,12 +104,12 @@ export function JudgeTour() {
       let s = { status: "pending_user_transfer_start", message: "", more_info_url: "" };
       for (let k = 0; k < 20 && s.status === "pending_user_transfer_start"; k++) {
         await new Promise((r) => setTimeout(r, 3000));
-        s = (await fetch(`/sep6/transaction?id=${w.id}`, { headers: auth }).then(body)).transaction;
+        s = (await ask(`/sep6/transaction?id=${w.id}`, { headers: auth }).then(body)).transaction;
       }
       add({ title: "Cash out (SEP-6)", text: `${s.status.replaceAll("_", " ")}: ${s.message}`, ok: s.status === "pending_external", link: s.more_info_url ? [s.more_info_url, "offer"] : undefined });
 
       // 8. no local buyer at all: pay a PIX QR code straight from the wallet through Gaian
-      const g = await fetch("/api/gaian", { method: "POST", headers: { "content-type": "application/json", ...auth }, body: JSON.stringify({ action: "order", country: "BR" }) }).then(body);
+      const g = await ask("/api/gaian", { method: "POST", headers: { "content-type": "application/json", ...auth }, body: JSON.stringify({ action: "order", country: "BR" }) }).then(body);
       if (g.error) {
         add({ title: "Pay a PIX QR (Gaian)", text: `Not run: ${g.error}`, ok: undefined });
       } else {
@@ -118,7 +122,7 @@ export function JudgeTour() {
 
       // 9. the anchor's way: the USDC goes into Fystack MPC custody, the anchor pays the QR
       //    through Gaian, and Fystack's policy decides the treasury's refill of the anchor
-      const q = await fetch("/api/cashout", { method: "POST", headers: { "content-type": "application/json", ...auth }, body: JSON.stringify({ action: "quote", country: "BR" }) }).then(body);
+      const q = await ask("/api/cashout", { method: "POST", headers: { "content-type": "application/json", ...auth }, body: JSON.stringify({ action: "quote", country: "BR" }) }).then(body);
       if (q.error) {
         add({ title: "Cash out to a QR (Fystack + Gaian)", text: `Not run: ${q.error}`, ok: undefined });
       } else {

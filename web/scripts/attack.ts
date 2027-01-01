@@ -68,6 +68,11 @@ for (const kind of ["deposit", "withdraw"]) for (const amount of ["-5", "0", "1e
 }
 const wipe = await call("DELETE", `/kyc/customer/${buyer.account}`, undefined, thief.token);
 check("a stranger deletes the buyer's customer record", refused(wipe), wipe);
+for (const qr of ["hello, not a QR", "00020126380014br.gov.bcb.pix0116test@example.com520400005303986540599.005802BR5913FULANO DE TAL6009SAO PAULO62070503***6304EC18"]) {
+  const r = await Promise.all([call("POST", "/api/cashout", JSON.stringify({ action: "quote", country: "BR", qr }), buyer.token), call("POST", "/api/gaian", JSON.stringify({ action: "order", country: "BR", qr }), buyer.token),
+    call("GET", `/sep6/withdraw?asset_code=USDC&funding_method=QR_BR&dest=${encodeURIComponent(qr)}`, undefined, buyer.token)]);
+  check(`paying a QR code that ${qr.startsWith("0002") ? "had its amount edited" : "is not one"}`, r.every(refused), r);
+}
 const huge = await call("GET", `/api/intent?id=${"9".repeat(50)}`);
 check("an order number with fifty digits", refused(huge), huge);
 

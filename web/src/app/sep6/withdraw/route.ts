@@ -3,6 +3,7 @@ import { fail, ipOf, json, kv } from "@/lib/http";
 import { bindClassicWithdrawal } from "@/lib/sep31";
 import { METHODS, cors, methodOf } from "@/lib/sep6";
 import { MARKETS } from "@/lib/gaian";
+import { NOT_A_QR, readQr } from "@/lib/payQr";
 import { QR_METHODS, bindQrWithdrawal, cashoutLimited, quoteCashout, treasuryReady } from "@/lib/treasury";
 
 export async function GET(req: Request) {
@@ -16,8 +17,9 @@ export async function GET(req: Request) {
   if (qrCountry) {
     // to a PIX / VietQR / QRIS code: the USDC goes to the Fystack treasury, the anchor pays the QR through Gaian
     if (!treasuryReady()) return fail("QR withdrawals are not configured on this deployment", 503);
-    const dest = q.get("dest");
+    const dest = q.get("dest")?.trim();
     if (!dest) return json({ type: "non_interactive_customer_info_needed", fields: ["dest"] }, 403);
+    if (dest.length > 600 || !readQr(dest)) return fail(NOT_A_QR);
     const busy = await cashoutLimited(auth.sub, ipOf(req));
     if (busy) return fail(busy, 429);
     const fiat = Number(q.get("dest_extra") ?? MARKETS[qrCountry].amount);

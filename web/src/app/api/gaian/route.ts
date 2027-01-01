@@ -5,6 +5,7 @@
 import { verifySession } from "@/lib/anchor";
 import { gaianReady, orderQr, SANDBOX_QR, settleQr } from "@/lib/gaian";
 import { bodyOf, fail, ipOf, json, limited } from "@/lib/http";
+import { NOT_A_QR, readQr } from "@/lib/payQr";
 
 export async function POST(req: Request) {
   if (!gaianReady()) return fail("the Gaian sandbox key is not configured on this deployment", 503);
@@ -18,9 +19,10 @@ export async function POST(req: Request) {
     }
     const s = verifySession(req);
     if (!s) return fail("sign in with SEP-10 first", 401);
-    if (await limited(`gaian:${ipOf(req)}`, 6, 3600)) return fail("six QR payments an hour from one address", 429);
     const country = b.country === "VN" ? "VN" : "BR";
-    const qr = typeof b.qr === "string" && b.qr.length < 600 ? b.qr : country === "VN" ? SANDBOX_QR.VND : SANDBOX_QR.BRL;
+    const qr = b.qr ? String(b.qr).trim() : country === "VN" ? SANDBOX_QR.VND : SANDBOX_QR.BRL;
+    if (qr.length > 600 || !readQr(qr)) return fail(NOT_A_QR);
+    if (await limited(`gaian:${ipOf(req)}`, 6, 3600)) return fail("six QR payments an hour from one address", 429);
     const amount = Number(b.amount ?? (country === "VN" ? 50000 : 25));
     if (!(amount > 0)) return fail("amount must be positive");
     return json(await orderQr(s.sub, qr, amount, country));
