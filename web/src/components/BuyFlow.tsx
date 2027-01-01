@@ -8,7 +8,7 @@ import { EscrowPanel } from "./EscrowPanel";
 import { Steps } from "./Bridge";
 import { useT } from "./Lang";
 import { EXPERT, STARTER_MAX } from "@/lib/config";
-import { CctpRoute, CctpStatus, PayoutRoute, signEntries } from "./CctpRoute";
+import { CctpRoute, CctpStatus, PayoutRoute, XlmRoute, XlmStatus, signEntries } from "./CctpRoute";
 import { QR_COUNTRIES, QrFields, QrPayout, type QrQuote, routeToQr } from "./BankQr";
 import { askOf, payQr, readQr } from "@/lib/payQr";
 import { useNow } from "@/lib/useNow";
@@ -130,6 +130,8 @@ export function BuyFlow({
   const toQr = toQrPick ?? !!ask;
   const [qrQuote, setQrQuote] = useState<QrQuote | null>(null);
   const [qrMemo, setQrMemo] = useState(""); // set once this order is routed to the QR
+  const [asXlm, setAsXlm] = useState(false); // 1 USDC of this order is swapped to XLM
+  const [waited, setWaited] = useState(0); // seconds since "Reserve" was pressed
   const [muxTo, setMuxTo] = useState(""); // an exchange deposit (M…) this order pays instead
 
   // inside the embeddable widget (/embed in a host page's iframe): tell the host the order settled.
@@ -227,7 +229,8 @@ export function BuyFlow({
 
   async function reserve() {
     if (!offer) return;
-    setBusy("reserve"); setErr(""); setCctp(null); setMuxTo(""); setQrMemo("");
+    setBusy("reserve"); setErr(""); setCctp(null); setMuxTo(""); setQrMemo(""); setAsXlm(false); setWaited(0);
+    const clock = setInterval(() => setWaited((s) => s + 1), 1000);
     try {
       const onward = remit ? { currency: payoutCur, payee: payoutTo } : undefined;
       const order = { token: session, offerId: offer.id, amount, onward };
@@ -242,6 +245,7 @@ export function BuyFlow({
       setNeedsTrust(/trustline/.test(m));
       setErr(m);
     }
+    clearInterval(clock);
     setBusy(false);
   }
 
@@ -504,6 +508,7 @@ export function BuyFlow({
               <button className="btn light wide mt" disabled={!!busy || making || !offer || !account || !session || want <= 0 || (remit && (!payoutCur || payoutTo.trim().length < 3)) || (toQr && (!qrQuote || !account.startsWith("G")))} onClick={reserve}>
                 {busy === "reserve" ? t("Reserving on-chain…") : t(toQr ? "Reserve {n} USDC for the QR" : remit ? "Reserve {n} USDC to send" : "Reserve {n} USDC", { n: want || 0 })}
               </button>
+              {busy === "reserve" && <p className="sub">{t(waited < 20 ? "Locking the seller's USDC in the contract. Usually 5 to 15 seconds: {s} s." : "Busier than usual, still working. Keep this page open: {s} s.", { s: waited })}</p>}
               <p className="note">
                 {t("{p}% fee, taken in USDC. The price is checked against the Reflector oracle when you reserve.", { p: (feeBps / 100).toFixed(2) })}
               </p>
@@ -542,8 +547,9 @@ export function BuyFlow({
               )}
               {step === 1 && session && !intent.onward && !toQr && (
                 <>
-                  {!muxTo && <CctpRoute intentId={intent.intentId} token={session} account={account} testSecret={testSecret || undefined} onRouted={setCctp} />}
-                  {cctp == null && <PayoutRoute intentId={intent.intentId} token={session} account={account} testSecret={testSecret || undefined} onRouted={setMuxTo} />}
+                  {cctp == null && !muxTo && shownUsdc > 1 && <XlmRoute key={intent.intentId} intentId={intent.intentId} token={session} account={account} testSecret={testSecret || undefined} onRouted={() => setAsXlm(true)} />}
+                  {!muxTo && !asXlm && <CctpRoute intentId={intent.intentId} token={session} account={account} testSecret={testSecret || undefined} onRouted={setCctp} />}
+                  {cctp == null && !asXlm && <PayoutRoute intentId={intent.intentId} token={session} account={account} testSecret={testSecret || undefined} onRouted={setMuxTo} />}
                 </>
               )}
               {step === 3 && (
@@ -654,6 +660,7 @@ export function BuyFlow({
                 </p>
               )}
               {result?.hash && cctp != null && <CctpStatus hash={result.hash} domain={cctp} />}
+              {result?.hash && asXlm && <XlmStatus hash={result.hash} />}
               {qrMemo && <QrPayout session={session} memo={qrMemo} />}
               {!intent.onward && !qrMemo && (
                 <p className="mt">

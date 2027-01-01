@@ -6,6 +6,7 @@ import { relayClient } from "./channels.ts";
 import { HORIZON_URL, RAILS, fmtFiat } from "./config.ts";
 import type { ProofArg } from "./proof.ts";
 import { keyClient, readClient } from "./ramp.ts";
+import { openOrder } from "./orders.ts";
 import { openPayee } from "./seal.ts";
 
 export async function hasUsdcTrustline(account: string): Promise<boolean | "no-account"> {
@@ -30,12 +31,18 @@ export async function openIntent(recipient: string): Promise<number | null> {
 export type OnwardArg = { currency: string; provider: string; payee_hash: Buffer; payee_box: Buffer };
 
 export async function reserve(recipient: string, offerId: number, amount: bigint, ref?: Buffer, onward?: OnwardArg) {
-  const c = await keyClient(process.env.ANCHOR_SECRET!);
-  const tx = await c.signal_intent({ caller: anchorKeypair().publicKey(), recipient, offer_id: BigInt(offerId), amount, sep24_ref: ref, onward });
-  const sent = await tx.signAndSend();
-  const intentId = Number(sent.result);
+  const anchor = anchorKeypair();
+  const c = await keyClient(anchor.secret());
+  const args = { caller: anchor.publicKey(), recipient, offer_id: BigInt(offerId), amount, sep24_ref: ref, onward };
+  // several orders fit in one ledger this way; the anchor's own queue, one per ledger, is the fallback
+  let opened = await openOrder(anchor, c.spec.funcArgsToScVals("signal_intent", args));
+  if (!opened) {
+    const sent = await (await c.signal_intent(args)).signAndSend();
+    opened = { id: Number(sent.result), hash: sent.sendTransactionResponse!.hash };
+  }
+  const { id: intentId, hash } = opened;
   await pingSeller(offerId, intentId).catch(() => {}); // best effort: the order stands either way
-  return { intentId, hash: sent.sendTransactionResponse?.hash };
+  return { intentId, hash };
 }
 
 async function pingSeller(offerId: number, intentId: number) {

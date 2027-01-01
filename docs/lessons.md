@@ -41,3 +41,12 @@ failed five times on 5,076 bytes written where 4,860 were allowed. Sending it ag
 a call that failed on-chain goes out again with room to spare (`roomy` in `web/src/lib/ramp.ts`), and order #92 paid its buyer
 in [`2ccdc592…`](https://stellar.expert/explorer/testnet/tx/2ccdc592dba53f10c51051e19f23f2af53c63c9e273a6793ea4da7f9e41656cb). We found it through a bug of our own: the new Soroswap hook passed the current time as its deadline, which
 Soroswap refuses, and our mock router was too kind to say so. The mock is now as strict as the real one.
+
+## Several orders in one ledger (2027-01-01)
+
+We had written that only one order per ledger could land, because each takes its number from one counter in the contract. Our
+scheduled test of six visitors at once then failed: four were served, the slowest after 89 seconds, and two gave up. The
+counter was not the limit. A Soroban transaction names the storage it touches before it is sent, and the order is stored under its
+number, so two orders prepared together named the same place. Now each transaction also names the next twelve numbers
+(`web/src/lib/orders.ts`), eight channel accounts send them, and the anchor signs only the call. In our test six at once
+took 4 to 14 seconds, and up to three landed in one ledger. The contract did not change.

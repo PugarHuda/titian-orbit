@@ -3,6 +3,7 @@
 // the anchor's, and they hold a little XLM and nothing else.
 //   sponsor: a visitor's new wallet, submitted from their browser
 //   relay:   contract calls anyone may make (fulfill, finalize, escrow proofs)
+//   order:   new orders, which the anchor authorizes inside the transaction (orders.ts)
 import { createHash, randomInt } from "node:crypto";
 import { BASE_FEE, Horizon, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { anchorKeypair } from "./anchor.ts";
@@ -11,7 +12,7 @@ import { kv } from "./http.ts";
 import { keyClient } from "./ramp.ts";
 import { submitTx } from "./submit.ts";
 
-const POOL = { sponsor: 8, relay: 6 };
+const POOL = { sponsor: 8, relay: 6, order: 8 };
 export const channelKeypair = (anchor: Keypair, use: keyof typeof POOL, n: number) =>
   Keypair.fromRawEd25519Seed(createHash("sha256").update(anchor.rawSecretKey()).update(`titian ${use} channel ${n}`).digest());
 
@@ -52,7 +53,7 @@ export async function channel(use: keyof typeof POOL) {
   const turn = Number((await kv([["INCR", `titian:channel:${use}`]]))?.[0]) || randomInt(POOL[use]);
   const kp = channelKeypair(anchorKeypair(), use, turn % POOL[use]);
   // sponsor channels pay classic fees only, a fraction of a cent of XLM
-  return { kp, account: await keepFunded(kp.publicKey(), use === "relay" ? 1000 : 5) };
+  return { kp, account: await keepFunded(kp.publicKey(), use === "sponsor" ? 5 : 1000) };
 }
 
 /** A contract client for calls that need nobody's signature in particular. */

@@ -63,8 +63,7 @@ const retryable = (e: unknown) => /Waited \d+ seconds for transaction to complet
 /** One transaction at a time per server key, across server instances (a Redis lock). Two orders reserved at once used
  *  one sequence number, and the second one's simulation predated the first, so it trapped on-chain. Without Redis, or
  *  after 40 s in the queue, it goes out anyway and the retries below sort it out.
- *  One lock is about one order per ledger: five at once took 9 to 28 s (2026-12-23). More accounts would not help, since
- *  every order takes its number from one counter in the contract, so only one per ledger can land anyway. */
+ *  One lock is about one transaction per ledger, so new orders no longer wait here: see orders.ts. */
 export async function turn<T>(key: string, run: (waited: boolean) => Promise<T>): Promise<T> {
   const k = `titian:turn:${key}`, start = Date.now();
   let since = 0, waited = false;

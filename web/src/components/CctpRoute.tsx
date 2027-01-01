@@ -153,3 +153,47 @@ export function PayoutRoute({ intentId, token, account, testSecret, onRouted }: 
     </details>
   );
 }
+
+/** 1 USDC of this order arrives as XLM, swapped on Soroswap at settlement: a new wallet needs XLM to move its USDC. */
+export function XlmRoute({ intentId, token, account, testSecret, onRouted }: {
+  intentId: number; token: string; account: string; testSecret?: string; onRouted: () => void;
+}) {
+  const t = useT();
+  const [xlm, setXlm] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [done, setDone] = useState("");
+
+  async function route() {
+    setBusy(true); setErr("");
+    try {
+      const p = await post<{ min: string; hook: string[]; swap: string[]; validUntil: number }>({ step: "prepare", token, intentId }, "/api/xlm");
+      const hook = await signEntries(p.hook, p.validUntil, account, testSecret), swap = await signEntries(p.swap, p.validUntil, account, testSecret);
+      setDone((await post<{ swap: string }>({ step: "send", token, intentId, min: p.min, hook, swap }, "/api/xlm")).swap);
+      onRouted();
+    } catch (e) { setErr((e as Error).message); }
+    setBusy(false);
+  }
+
+  if (done) return <p className="okmsg">{t("1 USDC of this order will arrive as XLM.")} <a href={`${EXPERT}/tx/${done}`} target="_blank" rel="noreferrer" className="dot">{t("your signed choice")}</a></p>;
+  return (
+    <details className="card" onToggle={() => { if (xlm === null) fetch("/api/xlm").then((r) => r.json()).then((j) => setXlm(j.xlm ?? null), () => {}); }}>
+      <summary>{t("Take 1 USDC of it as XLM, for network fees")}</summary>
+      <p className="sub">
+        {t("A new wallet cannot send its USDC without a little XLM. At settlement 1 USDC is swapped on Soroswap; if the price drops more than 2%, you get all of it in USDC.")}
+        {xlm !== null && ` ${t("Right now that is about {n} XLM.", { n: xlm.toFixed(2) })}`}
+      </p>
+      <button className="btn light wide" disabled={busy} onClick={route}>{busy ? t("Signing and sending…") : t("Add XLM to this order")}</button>
+      {err && <p className="err">{err}</p>}
+    </details>
+  );
+}
+
+/** After settlement: what the swap really paid, read from the transaction. */
+export function XlmStatus({ hash }: { hash: string }) {
+  const t = useT();
+  const [xlm, setXlm] = useState<number | null | undefined>();
+  useEffect(() => { fetch(`/api/xlm?tx=${hash}`).then((r) => r.json()).then((j) => setXlm(j.error ? undefined : j.xlm), () => {}); }, [hash]);
+  if (xlm === undefined) return null;
+  return <p className="sub">{xlm === null ? t("The swap to XLM did not go through, so all of it came as USDC.") : t("1 USDC of it arrived as {n} XLM, swapped on Soroswap.", { n: xlm.toFixed(2) })}</p>;
+}
