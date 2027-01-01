@@ -3,7 +3,7 @@
 import { rpc } from "@stellar/stellar-sdk";
 import { signDemoClaim } from "@/lib/demoAttest";
 import { verifyJwt } from "@/lib/anchor";
-import { fail, ipOf, json, limited } from "@/lib/http";
+import { bodyOf, fail, ipOf, json, limited } from "@/lib/http";
 import { readClient } from "@/lib/ramp";
 import { contractError, intentView } from "@/lib/relay";
 
@@ -17,13 +17,14 @@ const ATTACKS = {
 type Attack = keyof typeof ATTACKS;
 
 export async function POST(req: Request) {
-  const { intentId, attack, token } = (await req.json()) as { intentId: number; attack: Attack; token?: string };
-  if (!(attack in ATTACKS)) return fail(`attack must be one of ${Object.keys(ATTACKS).join(", ")}`);
+  const { intentId, attack, token } = (await bodyOf(req)) as { intentId: number; attack: Attack; token?: string };
+  if (!Object.hasOwn(ATTACKS, String(attack))) return fail(`attack must be one of ${Object.keys(ATTACKS).join(", ")}`);
   // the records carry the seller's account, which only this order's buyer may see
   const t = verifyJwt(token);
   if (!t) return fail("sign in with your wallet first (your session may have expired)", 403);
   if (await limited(`tamper:${ipOf(req)}`, 150, 600)) return fail("too many attempts: try again in a few minutes", 429);
-  const i = await intentView(Number(intentId));
+  const i = await intentView(Number(intentId)).catch(() => null);
+  if (!i) return fail("no such open order", 404);
   if (i.recipient !== t.sub) return fail("this is not your order", 403);
   if (i.provider !== "demo") return fail("the tamper demo runs on the demo rail only");
   const cents = Math.round(Number(i.fiatDue) * 100);

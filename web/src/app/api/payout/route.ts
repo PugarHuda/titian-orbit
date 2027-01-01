@@ -5,12 +5,12 @@ import { Address, Contract, StrKey, nativeToScVal } from "@stellar/stellar-sdk";
 import { CONTRACT_ID } from "@/lib/config";
 import { anchorKeypair, verifyJwt } from "@/lib/anchor";
 import { prepareCalls, sendCalls } from "@/lib/authrelay";
-import { fail, ipOf, json, limited } from "@/lib/http";
+import { bodyOf, fail, ipOf, json, limited } from "@/lib/http";
 import { contractError, intentView } from "@/lib/relay";
 
 export async function POST(req: Request) {
   if (await limited(`payout:${ipOf(req)}`, 20, 600)) return fail("too many requests, try again later", 429);
-  const b = await req.json().catch(() => ({}));
+  const b = await bodyOf(req);
   const t = verifyJwt(b.token);
   if (!t) return fail("sign in with your wallet first (your session may have expired)", 403);
   if (!/^\d+$/.test(String(b.intentId ?? ""))) return fail("intentId must be an order number");

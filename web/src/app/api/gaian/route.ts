@@ -4,11 +4,11 @@
 //   POST { action: "settle", orderId, hash }           -> the order's final status
 import { verifySession } from "@/lib/anchor";
 import { gaianReady, orderQr, SANDBOX_QR, settleQr } from "@/lib/gaian";
-import { fail, ipOf, json, limited } from "@/lib/http";
+import { bodyOf, fail, ipOf, json, limited } from "@/lib/http";
 
 export async function POST(req: Request) {
   if (!gaianReady()) return fail("the Gaian sandbox key is not configured on this deployment", 503);
-  const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const b = (await bodyOf(req)) as Record<string, unknown>;
   try {
     if (b.action === "settle") {
       if (typeof b.orderId !== "string" || !/^[\w-]{6,80}$/.test(b.orderId) || !/^[0-9a-f]{64}$/.test(String(b.hash))) return fail("orderId and a transaction hash are required");

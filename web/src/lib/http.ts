@@ -5,6 +5,12 @@ export const json = (data: unknown, status = 200) =>
 /** Lets a page on any site call this route (titian-sdk in a browser). Safe: a call carries its own token, never a cookie. */
 export const preflight = () => new Response(null, { status: 204, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "content-type", "Access-Control-Allow-Methods": "POST" } });
 export const fail = (error: string, status = 400) => json({ error }, status);
+/** The JSON body as an object; broken JSON, null or a bare value reads as an empty one, so the route's own checks answer it. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const bodyOf = async (req: Request): Promise<any> => {
+  const b: unknown = await req.json().catch(() => null);
+  return b && typeof b === "object" ? b : {};
+};
 
 /**
  * Public origin of this anchor. Fixed by HOME_DOMAIN in production so a forged Host header

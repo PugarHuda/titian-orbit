@@ -1,11 +1,11 @@
 // Optimistic settlement. "claim": the signed-in buyer says they paid; the seller then has the
 // offer's window to dispute. "finalize": after the window, anyone releases the USDC.
 import { verifyJwt } from "@/lib/anchor";
-import { fail, ipOf, json, limited } from "@/lib/http";
+import { bodyOf, fail, ipOf, json, limited } from "@/lib/http";
 import { claimPaid, contractError, finalize, intentView } from "@/lib/relay";
 
 export async function POST(req: Request) {
-  const b = await req.json();
+  const b = await bodyOf(req);
   try {
     if (await limited(`clm:${ipOf(req)}`, 20, 3600)) return fail("too many requests from here: try again later", 429);
     const i = await intentView(Number(b.intentId));

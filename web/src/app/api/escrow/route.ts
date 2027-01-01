@@ -10,7 +10,7 @@ import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { anchorKeypair, verifyJwt } from "@/lib/anchor";
 import { fmtFiat } from "@/lib/config";
 import { arbiterOf, consistency, isMulti, partOf, partsOf, railOf, resolveByContract, settleEscrow, termsOf } from "@/lib/escrow";
-import { fail, ipOf, isAccount, json, limited } from "@/lib/http";
+import { bodyOf, fail, ipOf, isAccount, json, limited } from "@/lib/http";
 import { keyClient, listOffers, type Offer } from "@/lib/ramp";
 import { contractError, hasUsdcTrustline } from "@/lib/relay";
 import { openPayee, payeeHash } from "@/lib/seal";
@@ -61,7 +61,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const b = await req.json();
+  const b = await bodyOf(req);
   try {
     if (b.action === "build-deploy") {
       const { seller, buyer, payee } = b;

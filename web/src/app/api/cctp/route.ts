@@ -13,7 +13,7 @@ import { CCTP_HOOK } from "@/lib/config";
 import { DOMAINS, burnStatus, fastBurn, forwardFee, hookConfig, inboundMessage, mintCall, routeCalls, setDestinationTx } from "@/lib/cctp";
 import { prepareCalls, sendCalls } from "@/lib/authrelay";
 import { anchorKeypair, verifyJwt } from "@/lib/anchor";
-import { fail, ipOf, isAccount, json, limited } from "@/lib/http";
+import { bodyOf, fail, ipOf, isAccount, json, limited } from "@/lib/http";
 import { contractError, intentView } from "@/lib/relay";
 
 export async function GET(req: Request) {
@@ -50,7 +50,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   if (await limited(`cctpb:${ipOf(req)}`, 30, 600)) return fail("too many requests from here: try again in a few minutes", 429);
-  const b = await req.json().catch(() => ({}));
+  const b = await bodyOf(req);
   if (b.step === "prepare" || b.step === "send") return relayed(b);
   if (b.step === "mint") return mint(b);
   if (!isAccount(b.buyer)) return fail("buyer must be a Stellar account");

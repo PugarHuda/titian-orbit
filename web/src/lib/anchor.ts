@@ -33,7 +33,7 @@ export function signJwt(claims: Record<string, unknown>, ttlSec: number, iss: st
 /** Checks signature and expiry. `typ` separates token kinds: session tokens have none, and a
  *  SEP-38 quote id (`typ: "quote"`) is only accepted where a quote is expected, never as a login. */
 export function verifyJwt<T = Record<string, unknown>>(token: string | null | undefined, typ?: "quote"): (T & { sub: string; exp: number }) | null {
-  if (!token) return null;
+  if (!token || typeof token !== "string") return null; // a request body can hold anything
   const [h, b, s] = token.replace(/^Bearer\s+/i, "").split(".");
   if (!h || !b || !s) return null;
   const want = hmac(`${h}.${b}`);

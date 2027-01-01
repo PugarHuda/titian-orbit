@@ -5,7 +5,7 @@
 //   POST { action: "withdraw", amount } -> back to the session's own account, after approval
 import { verifySession } from "@/lib/anchor";
 import { fystackReady, withdrawal } from "@/lib/fystack";
-import { fail, ipOf, json, limited } from "@/lib/http";
+import { bodyOf, fail, ipOf, json, limited } from "@/lib/http";
 import { openVault, vaultBalance, vaultOf, withdrawVault } from "@/lib/vault";
 
 export const maxDuration = 60;
@@ -28,7 +28,7 @@ export async function POST(req: Request) {
   if (!fystackReady()) return fail("Fystack is not configured on this deployment", 503);
   const s = verifySession(req);
   if (!s) return fail("sign in with SEP-10 first", 401);
-  const b = (await req.json().catch(() => ({}))) as { action?: string; amount?: string };
+  const b = (await bodyOf(req)) as { action?: string; amount?: string };
   try {
     if (b.action === "open") {
       if (!(await vaultOf(s.sub)) && (await limited(`vault:${ipOf(req)}`, 3, 3600))) return fail("three new vaults an hour from one address", 429);

@@ -10,7 +10,7 @@ import { anchorKeypair, verifySession } from "@/lib/anchor";
 import { prepareCalls, sendCalls } from "@/lib/authrelay";
 import { CONTRACT_ID } from "@/lib/config";
 import { contractError } from "@/lib/relay";
-import { fail, ipOf, json, limited } from "@/lib/http";
+import { bodyOf, fail, ipOf, json, limited } from "@/lib/http";
 import { openReversal, proveReversal, report, reportsOf } from "@/lib/med";
 
 export async function GET(req: Request) {
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
   const s = verifySession(req);
   if (!s) return fail("sign in with SEP-10 first", 401);
   if (await limited(`med:${ipOf(req)}`, 12, 3600)) return fail("too many reports from one address this hour", 429);
-  const b = (await req.json().catch(() => ({}))) as { intentId?: unknown; note?: unknown; action?: unknown; step?: unknown; repay?: unknown };
+  const b = (await bodyOf(req)) as { intentId?: unknown; note?: unknown; action?: unknown; step?: unknown; repay?: unknown };
   const id = Number(b.intentId);
   if (!Number.isInteger(id) || id < 0) return fail("intentId must be an order number");
   try {

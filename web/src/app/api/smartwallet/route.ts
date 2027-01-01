@@ -8,14 +8,14 @@ import "@/lib/ramp"; // its getTransaction waits for the ledger
 import { createHash } from "node:crypto";
 import { Address, Operation, TransactionBuilder, rpc, xdr } from "@stellar/stellar-sdk";
 import { anchorKeypair } from "@/lib/anchor";
-import { fail, ipOf, json, limited } from "@/lib/http";
+import { bodyOf, fail, ipOf, json, limited } from "@/lib/http";
 import { PASSPHRASE, RPC_URL, SMART_ACCOUNT_WASM } from "@/lib/config";
 
 export async function POST(req: Request) {
   if (await limited(`smartwallet:${ipOf(req)}`, 4, 3600)) return fail("too many new wallets from this network: try again in an hour", 429);
   let func: xdr.HostFunction, auth: xdr.SorobanAuthorizationEntry[];
   try {
-    const b = await req.json();
+    const b = await bodyOf(req);
     func = xdr.HostFunction.fromXDR(String(b.func), "base64");
     auth = (b.auth as string[]).slice(0, 2).map((a) => xdr.SorobanAuthorizationEntry.fromXDR(String(a), "base64"));
   } catch {

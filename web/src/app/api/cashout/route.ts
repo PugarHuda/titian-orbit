@@ -16,7 +16,7 @@ import { anchorKeypair, verifySession } from "@/lib/anchor";
 import { prepareCalls, sendCalls } from "@/lib/authrelay";
 import { CONTRACT_ID } from "@/lib/config";
 import { countriesOff, MARKETS, marketOf } from "@/lib/gaian";
-import { fail, ipOf, json } from "@/lib/http";
+import { bodyOf, fail, ipOf, json } from "@/lib/http";
 import { contractError, intentView } from "@/lib/relay";
 import { bindOrder, cashoutLimited, cashoutStatus, cashoutsOf, depositWithMemo, orderAddress, quoteCashout, settleCashout, sweepCashouts, treasuryReady } from "@/lib/treasury";
 
@@ -41,7 +41,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   if (!treasuryReady()) return fail("the Fystack treasury or Gaian key is not configured on this deployment", 503);
-  const b = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const b = (await bodyOf(req)) as Record<string, unknown>;
   after(() => sweepCashouts());
   try {
     if (b.action === "settle") {

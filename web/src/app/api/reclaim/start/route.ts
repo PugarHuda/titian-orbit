@@ -3,14 +3,14 @@
 // only settles this intent. Results arrive at /api/reclaim/callback through the org's
 // callback subscription (registered once in Reclaim Builder).
 import { StrKey } from "@stellar/stellar-sdk";
-import { fail, ipOf, isAccount, json, limited, originOf } from "@/lib/http";
+import { bodyOf, fail, ipOf, isAccount, json, limited, originOf } from "@/lib/http";
 import { escrowContext, railOf, termsOf } from "@/lib/escrow";
 import { intentView } from "@/lib/relay";
 
 const BUILDER = "https://build.reclaimprotocol.org";
 
 export async function POST(req: Request) {
-  const { intentId, escrow, seller, index } = await req.json();
+  const { intentId, escrow, seller, index } = await bodyOf(req);
   // an order (contextMessage = intent id) or a Trustless Work escrow (contextMessage = "<escrow>:<seller>", and ":<index>" for one tranche)
   let rail: string | null, context: string;
   if (await limited(`rcs:${ipOf(req)}`, 20, 3600)) return fail("too many verification sessions from here: try again later", 429);
@@ -22,7 +22,8 @@ export async function POST(req: Request) {
     rail = await railOf(terms);
     context = escrowContext(String(escrow), seller, index);
   } else {
-    const i = await intentView(Number(intentId));
+    const i = await intentView(Number(intentId)).catch(() => null);
+    if (!i) return fail("no such open order", 404);
     rail = i.provider;
     context = String(i.intentId);
   }

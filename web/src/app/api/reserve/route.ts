@@ -2,7 +2,7 @@
 // SEP-24 interactive token (carries the deposit id) or a plain SEP-10 token from the web app.
 // The buyer never pays fees; the anchor key relays.
 import { txRef, verifyJwt } from "@/lib/anchor";
-import { ipOf, fail, json, kv, limited, noteOrder, OPEN_ORDERS, toStroops } from "@/lib/http";
+import { bodyOf, fail, ipOf, json, kv, limited, noteOrder, OPEN_ORDERS, toStroops } from "@/lib/http";
 import { topUpEur } from "@/lib/liquidity";
 import { reportsOf } from "@/lib/med";
 import { after } from "next/server";
@@ -30,11 +30,15 @@ async function makeRoom() {
 
 export { preflight as OPTIONS } from "@/lib/http";
 export async function POST(req: Request) {
-  const b = await req.json();
+  const b = await bodyOf(req);
   const t = verifyJwt<{ txid?: string }>(b.token);
   if (!t) return fail("sign in with your wallet first (your session may have expired)", 403);
   const recipient = t.sub;
   const ref = t.txid ? txRef(t.txid) : undefined;
+  // before the limits, so a typing mistake does not use up a try
+  const amount = toStroops(b.amount);
+  if (!amount || amount < 10_000_000n) return fail("the smallest order is 1 USDC");
+  if (!Number.isSafeInteger(Number(b.offerId ?? NaN)) || Number(b.offerId) < 0) return fail("no such offer", 404);
   // the gate: offers on this anchor need its co-signature, so these limits bind on-chain too
   if ((await limited(`ip:${ipOf(req)}`, 30, 600)) || (await limited(`acct:${recipient}`, 6, 600))) {
     return fail("too many orders in a short time: wait a few minutes", 429);
@@ -49,10 +53,8 @@ export async function POST(req: Request) {
     onward = { currency, provider: "demo", payee_hash: hash, payee_box: box };
   }
 
-  const amount = toStroops(b.amount);
-  if (!amount || amount < 10_000_000n) return fail("the smallest order is 1 USDC");
   const c = await readClient();
-  const offer = await c.offer({ offer_id: BigInt(Number(b.offerId) || 0) }).then((r) => r.result).catch(() => null);
+  const offer = await c.offer({ offer_id: BigInt(Number(b.offerId)) }).then((r) => r.result).catch(() => null);
   if (!offer?.provider) return fail("no such offer", 404);
   // history on one rail raises the limit on that rail only (contract v1.6)
   const limit = BigInt((await c.rail_limit({ recipient, provider: offer.provider })).result);

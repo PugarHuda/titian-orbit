@@ -3,7 +3,7 @@
 import { after } from "next/server";
 import { verifyJwt } from "@/lib/anchor";
 import { roundTime } from "@/lib/beacon";
-import { fail, ipOf, json, limited } from "@/lib/http";
+import { bodyOf, fail, ipOf, json, limited } from "@/lib/http";
 import { readClient } from "@/lib/ramp";
 import { addEvidence, contractError, drawJurors, intentView } from "@/lib/relay";
 
@@ -32,7 +32,7 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  const b = await req.json();
+  const b = await bodyOf(req);
   const t = verifyJwt(b.token);
   if (!t) return fail("sign in with your wallet first (your session may have expired)", 403);
   if (await limited(`ev:${ipOf(req)}`, 10, 600)) return fail("too many notes: try again in a few minutes", 429);

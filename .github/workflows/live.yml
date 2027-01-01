@@ -68,6 +68,8 @@ jobs:
       - run: npm ci
       - name: Six visitors at once, each from a new wallet to a paid order
         run: node scripts/crowd.ts https://titian-orbit.vercel.app
+      - name: "Attacks on our own API: broken bodies, forged tokens, two orders at once, another buyer's order, a payment proven twice"
+        run: node scripts/attack.ts https://titian-orbit.vercel.app
   wallet-journeys:
     runs-on: ubuntu-latest
     timeout-minutes: 20

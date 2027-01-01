@@ -1,13 +1,13 @@
 // Demo rail only: simulates the bank transfer and has the demo attestor sign the claim.
 import { signDemoClaim } from "@/lib/demoAttest";
-import { fail, ipOf, json, limited, settledOrder } from "@/lib/http";
+import { bodyOf, fail, ipOf, json, limited, settledOrder } from "@/lib/http";
 import { contractError, fulfill, intentView } from "@/lib/relay";
 
 export { preflight as OPTIONS } from "@/lib/http";
 export async function POST(req: Request) {
   if (await limited(`prove-demo:${ipOf(req)}`, 30, 600)) return fail("too many requests from here: try again in a few minutes", 429);
   // `share` underpays on purpose (0.75 = 75%), to show the contract releasing only what was paid
-  const { intentId, share } = await req.json();
+  const { intentId, share } = await bodyOf(req);
   const part = share === undefined ? 1 : Number(share);
   if (!(part > 0 && part <= 1)) return fail("share must be above 0 and at most 1");
   try {

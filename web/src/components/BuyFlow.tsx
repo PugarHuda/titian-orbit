@@ -367,7 +367,7 @@ export function BuyFlow({
                 </div>
                 <div className="meta">
                   <span>{t("You pay {a} {c}", { a: fiat ? fiat.toFixed(2) : "–", c: offer?.currency ?? "" })}</span>
-                  <span>{limit !== null ? t("Your limit {n} USDC", { n: limit }) : t("New accounts: up to 100")}</span>
+                  <span style={limit !== null && want > limit ? { color: "var(--ember)" } : undefined}>{limit !== null ? t("Your limit {n} USDC", { n: limit }) : t("New accounts: up to 100")}</span>
                 </div>
               </div>
               <div className="quick" role="group" aria-label="Quick amounts">
@@ -505,7 +505,7 @@ export function BuyFlow({
                 </button>
               )}
 
-              <button className="btn light wide mt" disabled={!!busy || making || !offer || !account || !session || want <= 0 || (remit && (!payoutCur || payoutTo.trim().length < 3)) || (toQr && (!qrQuote || !account.startsWith("G")))} onClick={reserve}>
+              <button className="btn light wide mt" disabled={!!busy || making || !offer || !account || !session || want <= 0 || (limit !== null && want > limit) || (remit && (!payoutCur || payoutTo.trim().length < 3)) || (toQr && (!qrQuote || !account.startsWith("G")))} onClick={reserve}>
                 {busy === "reserve" ? t("Reserving on-chain…") : t(toQr ? "Reserve {n} USDC for the QR" : remit ? "Reserve {n} USDC to send" : "Reserve {n} USDC", { n: want || 0 })}
               </button>
               {busy === "reserve" && <p className="sub">{t(waited < 20 ? "Locking the seller's USDC in the contract. Usually 5 to 15 seconds: {s} s." : "Busier than usual, still working. Keep this page open: {s} s.", { s: waited })}</p>}
