@@ -88,8 +88,10 @@ export const OPEN_ORDERS = 8;
 export const noteOrder = (intentId: number, ip: string) => kv([["SET", `titian:rl:order:${intentId}`, ip, "EX", "3600"]]);
 export async function settledOrder(intentId: number) {
   const ip = (await kv([["GETDEL", `titian:rl:order:${intentId}`]]))?.[0];
-  if (typeof ip === "string") await kv([["DECR", `titian:rl:new-ip:${ip}`]]);
+  if (typeof ip === "string") await freePlace(ip);
 }
+/** For an attempt that opened no order: refusals used to fill the eight places, and nothing gave those back. */
+export const freePlace = (ip: string) => kv([["DECR", `titian:rl:new-ip:${ip}`]]);
 // Vercel sets x-real-ip itself and overwrites x-forwarded-for, so neither can be spoofed there.
 // Behind another proxy, use the hop that proxy appends instead.
 export const ipOf = (req: Request) =>

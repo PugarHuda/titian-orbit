@@ -2,7 +2,7 @@
 // SEP-24 interactive token (carries the deposit id) or a plain SEP-10 token from the web app.
 // The buyer never pays fees; the anchor key relays.
 import { txRef, verifyJwt } from "@/lib/anchor";
-import { bodyOf, fail, ipOf, json, limited, noteOrder, OPEN_ORDERS, toStroops } from "@/lib/http";
+import { bodyOf, fail, freePlace, ipOf, json, limited, noteOrder, OPEN_ORDERS, toStroops } from "@/lib/http";
 import { topUpEur } from "@/lib/liquidity";
 import { reportsOf } from "@/lib/med";
 import { after } from "next/server";
@@ -25,6 +25,14 @@ async function makeRoom() {
 
 export { preflight as OPTIONS } from "@/lib/http";
 export async function POST(req: Request) {
+  const place = { held: false }; // counted against this connection, with no order to show for it yet
+  try {
+    return await open(req, place);
+  } finally {
+    if (place.held) await freePlace(ipOf(req));
+  }
+}
+async function open(req: Request, place: { held: boolean }) {
   const b = await bodyOf(req);
   const t = verifyJwt<{ txid?: string }>(b.token);
   if (!t) return fail("sign in with your wallet first (your session may have expired)", 403);
@@ -63,6 +71,7 @@ export async function POST(req: Request) {
   const depositBps = (await buyerDeposits([Number(b.offerId)]))[Number(b.offerId)] ?? 0;
   if (fresh && !depositBps) {
     if (await limited(`new-acct:${recipient}`, 2, 3600)) return fail("new accounts can open two orders an hour: finish or cancel the one you have, or wait a little", 429);
+    place.held = true;
     if (await limited(`new-ip:${ipOf(req)}`, OPEN_ORDERS, 3600)) return fail("new accounts on your internet connection have left eight orders unpaid this hour: finish one, try again later, or use another connection", 429);
   }
   // a seller reported a reversed transfer from this account (Pix MED style, lib/med.ts)
@@ -119,6 +128,7 @@ export async function POST(req: Request) {
       if (!next) throw e;
       return reserve(recipient, next.id, amount, ref, onward);
     });
+    place.held = false; // the order has it now, until it settles
     if (fresh) await noteOrder(intentId, ipOf(req));
     // the scan takes seconds: clear a place behind this visitor, before the next one finds the pot full
     if (bounty && offer.available < 2n * amount) after(() => makeRoom().catch((e) => console.error("bounty", e)));
