@@ -36,6 +36,10 @@ async function buy(name, viewport, toQr, start = "/buy", xlm = false) {
       await button("Add XLM to this order").click();
       await page.getByText("1 USDC of this order will arrive as XLM").waitFor({ timeout: 90_000 });
     }
+    // a reload in the middle keeps the order (and its XLM or QR route), and so does coming back from another page
+    await page.reload();
+    await page.getByRole("heading", { name: "Pay the seller" }).waitFor({ timeout: 30_000 });
+    if (toQr) await page.getByText(/the USDC pays your QR: 25 BRL/).waitFor({ timeout: 10_000 });
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     assert.ok(wide <= 1, `the page scrolls sideways by ${wide}px`);
     await button(/and prove it$/).click();
@@ -114,8 +118,12 @@ async function verify() {
   }
 }
 
-const withXlm = () => buy("phone, 1 USDC as XLM", { width: 390, height: 844 }, false, "/buy", true);
-// ONLY=xlm or ONLY=verify runs that one alone
-const only = { xlm: withXlm, verify }[process.env.ONLY];
-await Promise.all(only ? [only()] : [language(), verify(), shop(), bounty(), withXlm(), buy("phone, plain order", { width: 390, height: 844 }, false), buy("desktop, bank to QR", { width: 1280, height: 900 }, true, "/request")]);
+// ONLY=<name> runs that one alone: a small computer cannot hold them all at once
+const all = {
+  language, verify, shop, bounty,
+  xlm: () => buy("phone, 1 USDC as XLM", { width: 390, height: 844 }, false, "/buy", true),
+  phone: () => buy("phone, plain order", { width: 390, height: 844 }, false),
+  qr: () => buy("desktop, bank to QR", { width: 1280, height: 900 }, true, "/request"),
+};
+await Promise.all((process.env.ONLY ? [all[process.env.ONLY]] : Object.values(all)).map((f) => f()));
 await browser.close();

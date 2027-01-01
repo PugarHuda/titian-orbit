@@ -15,7 +15,26 @@ const median = (xs: number[]) => {
   return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
 };
 
+/** What the page says about things outside the contract's own state. None of it needs the rest, so it runs beside it. */
+async function surroundings() {
+  // the public attestor the PayPal rail is pinned to: up means a buyer can make a proof right now
+  const t0 = Date.now();
+  const attestorUp = await fetch("https://attestor.reclaimprotocol.org:444/browser-rpc", { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false);
+  const attestor = { up: attestorUp, ms: Date.now() - t0 };
+  // the latest scheduled run of the live checks (anchor tests and wallet journeys), from GitHub
+  const live = await fetch("https://api.github.com/repos/PugarHuda/titian-orbit/actions/workflows/live.yml/runs?per_page=1&status=completed", {
+    headers: { accept: "application/vnd.github+json", "user-agent": "titian-stats" }, signal: AbortSignal.timeout(4000),
+  }).then((r) => r.json(), () => null).then((j) => j?.workflow_runs?.[0] as { conclusion: string; updated_at: string; html_url: string } | undefined, () => undefined);
+  // the code that runs, hashed here, and whether GitHub's own signature says our public workflow built exactly those bytes
+  const code = await new rpc.Server(RPC_URL).getContractWasmByContractId(CONTRACT_ID).then((w) => createHash("sha256").update(w).digest("hex"), () => null);
+  const built = code && await fetch(`https://api.github.com/repos/PugarHuda/titian-orbit/attestations/sha256:${code}`, {
+    headers: { accept: "application/vnd.github+json", "user-agent": "titian-stats" }, signal: AbortSignal.timeout(4000),
+  }).then(async (r) => (r.ok ? ((await r.json()).attestations?.length ?? 0) > 0 : r.status === 404 ? false : null), () => null);
+  return { attestor, live, code, built };
+}
+
 export async function stats() {
+  const around = surroundings();
   const [events, c] = await Promise.all([contractEvents(), readClient()]);
   const signaled = new Map(events.filter((e) => e.kind === "intent_signaled").map((e) => [e.id, Date.parse(e.at)]));
   const done = events.filter((e) => e.kind === "intent_fulfilled");
@@ -46,19 +65,7 @@ export async function stats() {
   const owed = escrow.available + escrow.locked + escrow.bonds + escrow.stakes + escrow.insurance + escrow.appeals + escrow.deposits;
 
   const t = (await c.totals()).result;
-  // the public attestor the PayPal rail is pinned to: up means a buyer can make a proof right now
-  const t0 = Date.now();
-  const attestorUp = await fetch("https://attestor.reclaimprotocol.org:444/browser-rpc", { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false);
-  const attestor = { up: attestorUp, ms: Date.now() - t0 };
-  // the latest scheduled run of the live checks (anchor tests and wallet journeys), from GitHub
-  const live = await fetch("https://api.github.com/repos/PugarHuda/titian-orbit/actions/workflows/live.yml/runs?per_page=1&status=completed", {
-    headers: { accept: "application/vnd.github+json", "user-agent": "titian-stats" }, signal: AbortSignal.timeout(4000),
-  }).then((r) => r.json(), () => null).then((j) => j?.workflow_runs?.[0] as { conclusion: string; updated_at: string; html_url: string } | undefined, () => undefined);
-  // the code that runs, hashed here, and whether GitHub's own signature says our public workflow built exactly those bytes
-  const code = await new rpc.Server(RPC_URL).getContractWasmByContractId(CONTRACT_ID).then((w) => createHash("sha256").update(w).digest("hex"), () => null);
-  const built = code && await fetch(`https://api.github.com/repos/PugarHuda/titian-orbit/attestations/sha256:${code}`, {
-    headers: { accept: "application/vnd.github+json", "user-agent": "titian-stats" }, signal: AbortSignal.timeout(4000),
-  }).then(async (r) => (r.ok ? ((await r.json()).attestations?.length ?? 0) > 0 : r.status === 404 ? false : null), () => null);
+  const { attestor, live, code, built } = await around;
   return {
     attestor,
     code: { sha256: code, attested: code ? built : null },

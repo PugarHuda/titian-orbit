@@ -25,6 +25,19 @@ type Intent = {
 };
 type Evidence = { evidence: { by: string; note: string; at: number }[]; votes: { buyer: string[]; seller: string[] } };
 
+type Kept = {
+  account: string; session: string; testSecret: string;
+  order: null | { intent: Intent; step: number; amount: string; cctp: number | null; muxTo: string; asXlm: boolean; qrMemo: string; qrQuote: QrQuote | null };
+};
+const KEPT = "titian:buyer";
+/** What this tab kept from before a reload, unless its sign-in has run out. */
+function kept(): Kept | null {
+  try {
+    const k = JSON.parse(sessionStorage.getItem(KEPT) ?? "null") as Kept | null;
+    return k && JSON.parse(atob(k.session.split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).exp > Date.now() / 1000 ? k : null;
+  } catch { return null; }
+}
+
 const fits = (o: OfferRow, want: number) => o.available >= want && want >= o.min && (!o.max || want <= o.max);
 
 const FEE = 0.0025; // protocol fee, taken once when the first leg settles
@@ -133,6 +146,27 @@ export function BuyFlow({
   const [asXlm, setAsXlm] = useState(false); // 1 USDC of this order is swapped to XLM
   const [waited, setWaited] = useState(0); // seconds since "Reserve" was pressed
   const [muxTo, setMuxTo] = useState(""); // an exchange deposit (M…) this order pays instead
+
+  // A reload, or a phone closing the tab while the buyer is in their banking app, must not lose the order: this
+  // tab keeps it, with the session and the throwaway test key. A SEP-24 page has its own token and resumes by itself.
+  const settling = step === 1 || step === 3;
+  useEffect(() => {
+    if (token || !account || !session) return;
+    const order = intent && settling ? { intent, step, amount, cctp, muxTo, asXlm, qrMemo, qrQuote } : null;
+    try { sessionStorage.setItem(KEPT, JSON.stringify({ account, session, testSecret, order } satisfies Kept)); } catch { /* storage blocked: as before */ }
+  }, [token, account, session, testSecret, intent, settling, step, amount, cctp, muxTo, asXlm, qrMemo, qrQuote]);
+  /* eslint-disable react-hooks/set-state-in-effect -- a one-off restore from sessionStorage after hydration */
+  useEffect(() => {
+    const k = token ? null : kept();
+    if (!k || (fixedAccount && fixedAccount !== k.account)) return;
+    setAccount(k.account); setSession(k.session); setTestSecret(k.testSecret);
+    const o = k.order;
+    if (!o || (o.intent.expires < Date.now() / 1000 && !o.intent.disputed)) return;
+    setIntent(o.intent); setStep(o.step); setAmount(o.amount); setCctp(o.cctp); setMuxTo(o.muxTo); setAsXlm(o.asXlm); setQrMemo(o.qrMemo); setQrQuote(o.qrQuote);
+    if (o.qrMemo) setToQr(true);
+    watchUntilSettled(o.intent.intentId, o.intent.disputed ? undefined : o.intent.expires); // it may have been paid while the page was away
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // inside the embeddable widget (/embed in a host page's iframe): tell the host the order settled.
   // Everything sent is public on-chain data, so any origin may hear it.
@@ -257,8 +291,10 @@ export function BuyFlow({
     } catch (e) { setErr(`Not routed to the QR yet, so this order pays your wallet: ${(e as Error).message}`); }
   }
 
-  function watchUntilSettled(id: number) {
+  /** Past `until` an order that is gone may have been cancelled instead of paid, so the watch ends there. */
+  function watchUntilSettled(id: number, until = Infinity) {
     const poll = setInterval(async () => {
+      if (Date.now() / 1000 > until) return clearInterval(poll);
       const s = await fetch(`/api/intent?id=${id}`).then((x) => x.json()).catch(() => ({}));
       if (s.settled) { clearInterval(poll); setResult((r) => r ?? {}); setStep(4); setBusy(false); }
     }, 4000);
@@ -570,7 +606,7 @@ export function BuyFlow({
               )}
               {isDemo ? (
                 <>
-                  <button className="btn light wide" disabled={!!busy} onClick={() => proveDemo()}>
+                  <button className="btn light wide mt" disabled={!!busy} onClick={() => proveDemo()}>
                     {busy === "prove" ? t("Verifying the proof on Stellar…") : t("Send {a} {c} and prove it", { a: intent.fiatDue, c: intent.currency })}
                   </button>
                   <p className="note">
