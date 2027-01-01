@@ -178,7 +178,7 @@ contracts/ramp/        Soroban escrow (Rust, soroban-sdk 30) + 74 tests
   src/lib.rs           offers, intents, fulfill, panel disputes, bonds, remittances, limits, fee, Reflector band, SEP-24 status
   src/proof.rs         claim digest, JSON field reader, decimal parser (pure, no_std)
   src/test.rs          signed-claim tests incl. a real Reclaim production proof, and the escrow invariant fuzz test
-web/                   Next.js 16 app: buyer + seller UI and the SEP-1/10/12/24/38 anchor
+web/                   Next.js 16 app: buyer + seller UI and the SEP-1/6/10/12/24/31/38 anchor
   src/lib/anchor.ts    SEP-10 challenges, JWT, stateless SEP-24 transactions
   src/lib/quotes.ts    SEP-38 pricing from live offers
   src/lib/seal.ts      payee hash + AES-GCM sealing for the anchor
@@ -197,7 +197,7 @@ sdk/                   a small JavaScript client for wallets and apps
 scripts/deploy-testnet.sh   build, test, deploy, seed
 ```
 
-Stellar testnet, December 2026.
+Stellar testnet, December 2026 and January 2027.
 
 ## Licence
 

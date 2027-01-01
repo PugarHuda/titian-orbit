@@ -60,7 +60,8 @@ and the contract was redeployed:
   - *Post-settlement hooks* (`set_hook`): the buyer names a contract (a swap, a vault) that may pull the USDC in
     `on_settle`; whatever it does not take, and everything if it fails, goes to the buyer, so a broken hook cannot
     hold up a settlement. Test: `a_buyer_can_route_the_usdc_into_a_contract_and_a_broken_hook_still_pays_them`.
-    A Soroswap hook is the obvious first one; it is not written.
+    The first ones are live on testnet: Circle CCTP
+    ([`contracts/cctp-hook`](../contracts/cctp-hook)) and a Soroswap swap ([`contracts/swap-hook`](../contracts/swap-hook)).
 - **Remittances no longer need a live oracle to settle.** A proven payment into a remittance settles even if Reflector
   stalls. Its cash-out offer floats, so it prices itself once the feed returns. Test:
   `a_proven_remittance_settles_even_when_the_oracle_goes_stale`.
@@ -71,3 +72,10 @@ and the contract was redeployed:
 - **QR codes paid from an order or from another chain** trust the anchor for the seconds between the USDC reaching its payout
   account and the QR being paid, as every cash-out here does. The ledger's muxed id decides which quote a payment belongs
   to, a lock stops a second payout, and a QR that cannot be paid is refunded to the signed-in account.
+- **Last pass on the live site, 2027-01-01**, all fixed. 73 hostile requests are replayed by [`attack.ts`](../web/scripts/attack.ts), and all are refused.
+  - An offer listed by a quick click could miss its `gate`. Nobody could order it through the site, yet it was offered to
+    buyers first. Offers made here now always name the anchor, and buyers only see offers this site can order.
+  - Any text was paid as if it were a QR code, because Gaian's sandbox prices anything. The code's checksum is now checked
+    before any money moves.
+  - Broken request bodies got a 500 from the SEP endpoints, and a SEP-24 amount could be negative. Both are now refused
+    with a reason.
