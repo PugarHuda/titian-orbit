@@ -102,7 +102,7 @@ export default async function Stats() {
           </tbody>
         </table>
         <p className={r.ok ? "okmsg" : "err"} suppressHydrationWarning data-i18n="">
-          {r.ok ? "They match to the last stroop. The randomised test escrow_always_backs_every_offer checks the same equality after every step." : "They do not match: please report this."}
+          {r.ok ? "They match to the last stroop. The randomised test escrow_always_backs_every_offer checks the same equality after every step." : "They differ in this reading. An order that settles while the page adds up does that: reload, and if they still differ, please report it."}
         </p>
       </section>
 
