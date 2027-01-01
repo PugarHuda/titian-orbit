@@ -38,8 +38,9 @@ const wallet = async () => {
   return { account: kp.publicKey(), token: String((await post("/auth", { transaction: sign(String(ch.j.transaction)).toXDR() })).j.token) };
 };
 const buyer = await wallet(), thief = await wallet();
-const offers = (await call("GET", "/api/offers")).j.offers as { id: number; provider: string; currency: string; available: number }[];
+const offers = (await call("GET", "/api/offers")).j.offers as { id: number; provider: string; currency: string; available: number; gated: boolean }[];
 const offer = offers.find((o) => o.provider === "demo" && o.currency === "EUR" && o.available > 20)!.id;
+check("every offer a buyer sees can be ordered here", offers.every((o) => o.gated), offers.filter((o) => !o.gated));
 const reserve = (b: object) => post("/api/reserve", { token: buyer.token, offerId: offer, amount: "2", ...b });
 
 const [head, load, sig] = buyer.token.split("."), b64 = (x: unknown) => Buffer.from(JSON.stringify(x)).toString("base64url");

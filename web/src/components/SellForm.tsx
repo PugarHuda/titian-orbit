@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Asset, BASE_FEE, Horizon, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
-import { EXPERT, HORIZON_URL, PASSPHRASE, RAILS, STARTER_MAX, USDC_ISSUER } from "@/lib/config";
+import { ANCHOR_ACCOUNT, EXPERT, HORIZON_URL, PASSPHRASE, RAILS, STARTER_MAX, USDC_ISSUER } from "@/lib/config";
 import { walletClient } from "@/lib/ramp";
 import { connectWallet, signIn, signWith } from "@/lib/wallet";
 import { PriceManager } from "./PriceManager";
@@ -187,7 +187,7 @@ export function SellForm({ withdraw: w24 }: { withdraw?: { token: string; txid: 
       terms: {
         min_order: BigInt(Math.round((Number(minOrder) || 0) * 1e7)),
         max_order: BigInt(Math.round((Number(maxOrder) || 0) * 1e7)),
-        gate: gated && policy.anchor ? policy.anchor : undefined,
+        gate: gated ? policy.anchor || ANCHOR_ACCOUNT : undefined, // the policy may still be loading when a quick hand clicks
         premium_bps: floating ? Math.round(Number(premium) * 100) : undefined,
       },
     });
@@ -396,7 +396,7 @@ export function SellForm({ withdraw: w24 }: { withdraw?: { token: string; txid: 
         </label>
         <label className="check">
           <input type="checkbox" checked={gated} onChange={(e) => setGated(e.target.checked)} />
-          Only buyers screened by Titian (it co-signs each order and rate-limits accounts). Off: anyone can reserve directly on-chain.
+          Only buyers screened by Titian (it co-signs each order and rate-limits accounts). Off: anyone can reserve directly on-chain, and this site does not list it for buyers.
         </label>
         <p className="hint">
           You also lock a bond of {((Number(amount) || 0) * bondBps / 10_000).toFixed(2)} USDC ({bondBps / 100}%{trusted ? ", half rate for your record" : ""}). It comes back when you close the

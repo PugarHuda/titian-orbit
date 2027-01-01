@@ -51,6 +51,7 @@ export async function POST(req: Request) {
   const c = await readClient();
   const offer = await c.offer({ offer_id: BigInt(Number(b.offerId)) }).then((r) => r.result).catch(() => null);
   if (!offer?.provider) return fail("no such offer", 404);
+  if (offer.gate !== anchorKeypair().publicKey()) return fail("this seller does not take orders through this site: reserve the offer on-chain with your own wallet");
   // history on one rail raises the limit on that rail only (contract v1.6)
   const limit = BigInt((await c.rail_limit({ recipient, provider: offer.provider })).result);
   if (amount > limit) return fail(`this account can buy up to ${Number(limit) / 1e7} USDC on the ${String(offer.provider)} rail right now: each completed purchase there raises it`);

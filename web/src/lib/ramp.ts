@@ -1,5 +1,5 @@
 import { Address, type FeeBumpTransaction, Horizon, Keypair, SorobanDataBuilder, Transaction, TransactionBuilder, contract, hash, nativeToScVal, rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
-import { BOUNTY, CONTRACT_ID, HORIZON_URL, PASSPHRASE, RPC_URL } from "./config.ts";
+import { ANCHOR_ACCOUNT, BOUNTY, CONTRACT_ID, HORIZON_URL, PASSPHRASE, RPC_URL } from "./config.ts";
 import { kv } from "./http.ts";
 import { submitTx } from "./submit.ts";
 
@@ -238,7 +238,9 @@ export type Offer = {
   closed: boolean;
 };
 
-/** Offers buyers can order from; with `all`, every offer that still holds anything, paused included. */
+/** Offers buyers can order from here: this anchor opens the order, so it has to be the offer's gate. Without one the contract
+ *  wants the buyer's own signature, and the cheapest "seller" on /buy was one nobody could order from.
+ *  With `all`, every offer that still holds anything, paused and ungated included. */
 export async function listOffers(all = false): Promise<Offer[]> {
   const c = await readClient();
   const n = Number((await c.offer_count()).result);
@@ -254,7 +256,7 @@ export async function listOffers(all = false): Promise<Offer[]> {
   }
   const now = BigInt(Math.floor(Date.now() / 1000));
   const open = (o: Offer) => !o.paused && !o.closed && (o.expires === 0n || now <= o.expires);
-  return out.filter((o) => (all ? o.available > 0n || o.locked > 0n || o.bond > 0n : o.available > 0n && open(o) && o.id !== BOUNTY.offer));
+  return out.filter((o) => (all ? o.available > 0n || o.locked > 0n || o.bond > 0n : o.available > 0n && open(o) && o.gate === ANCHOR_ACCOUNT && o.id !== BOUNTY.offer));
 }
 
 /** The refundable deposit each offer asks its buyers for, in bps (contract storage: it has no view). */
