@@ -84,12 +84,11 @@ export function SellForm({ withdraw: w24 }: { withdraw?: { token: string; txid: 
       const b = acct.balances.find((x) => "asset_code" in x && x.asset_code === "USDC");
       setUsdc(b ? Number(b.balance) : 0);
     } catch { setUsdc(null); }
-    const [o, i] = await Promise.all([
-      fetch(`/api/offers?seller=${a}`).then((r) => r.json()),
+    // the orders take seconds longer to read: a new offer shows (and can be taken back) without waiting for them
+    const [, i] = await Promise.all([
+      fetch(`/api/offers?seller=${a}`).then((r) => r.json()).then((o) => { setMine(o.offers ?? []); setPolicy({ anchor: o.anchor ?? "", bondBps: o.bondBps ?? 0 }); }),
       fetch(`/api/intents?seller=${a}`).then((r) => r.json()),
     ]);
-    setMine(o.offers ?? []);
-    setPolicy({ anchor: o.anchor ?? "", bondBps: o.bondBps ?? 0 });
     const list: Order[] = i.intents ?? [];
     // a browser notification for each order that was not there on the last check
     if (seen.current && Notification?.permission === "granted") {
