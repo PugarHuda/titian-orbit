@@ -2,7 +2,7 @@
 // SEP-24 interactive token (carries the deposit id) or a plain SEP-10 token from the web app.
 // The buyer never pays fees; the anchor key relays.
 import { txRef, verifyJwt } from "@/lib/anchor";
-import { bodyOf, fail, ipOf, json, kv, limited, noteOrder, OPEN_ORDERS, toStroops } from "@/lib/http";
+import { bodyOf, fail, ipOf, json, limited, noteOrder, OPEN_ORDERS, toStroops } from "@/lib/http";
 import { topUpEur } from "@/lib/liquidity";
 import { reportsOf } from "@/lib/med";
 import { after } from "next/server";
@@ -11,21 +11,16 @@ import { anchorKeypair } from "@/lib/anchor";
 import { prepareCalls, sendCalls } from "@/lib/authrelay";
 import { BOUNTY, CONTRACT_ID } from "@/lib/config";
 import { keepFunded } from "@/lib/channels";
-import { type OnwardArg, cancel, contractError, hasUsdcTrustline, intentView, openIntent, reserve } from "@/lib/relay";
+import { type OnwardArg, cancel, contractError, hasUsdcTrustline, intentView, openIntent, openIntents, reserve } from "@/lib/relay";
 import { sameTerms } from "@/lib/quotes";
 import { buyerDeposits, listOffers, readClient } from "@/lib/ramp";
 import { sealPayee } from "@/lib/seal";
 
-/** The /bounty pot holds five orders. When it is full, the oldest one that has had its ten minutes makes room. */
+/** The /bounty pot holds five orders. When it is full, the oldest one that has had its ten minutes makes room.
+ *  Read from the contract: a list kept beside it once lost the orders whose cancellation failed, and they held the pot for hours. */
 async function makeRoom() {
-  for (let n = 0; n < 5; n++) {
-    const id = (await kv([["RPOP", `titian:bounty:orders:${CONTRACT_ID}`]]))?.[0];
-    if (typeof id !== "string") return;
-    const o = await intentView(Number(id)).catch(() => null); // gone: already settled or cancelled
-    if (!o || o.offerId !== BOUNTY.offer) continue;
-    if (o.created > Date.now() / 1000 - 600) return void (await kv([["RPUSH", `titian:bounty:orders:${CONTRACT_ID}`, id]]));
-    if (await cancel(o.intentId).then(() => true, () => false)) return;
-  }
+  const old = (await openIntents((o) => o.offerId === BOUNTY.offer && !o.disputed && o.created < Date.now() / 1000 - 600)).sort((a, b) => a.created - b.created);
+  for (const o of old) if (await cancel(o.intentId).then(() => true, () => false)) return;
 }
 
 export { preflight as OPTIONS } from "@/lib/http";
@@ -124,7 +119,8 @@ export async function POST(req: Request) {
       return reserve(recipient, next.id, amount, ref, onward);
     });
     if (fresh) await noteOrder(intentId, ipOf(req));
-    if (bounty) await kv([["LPUSH", `titian:bounty:orders:${CONTRACT_ID}`, String(intentId)]]);
+    // the scan takes seconds: clear a place behind this visitor, before the next one finds the pot full
+    if (bounty && offer.available < 2n * amount) after(() => makeRoom().catch((e) => console.error("bounty", e)));
     after(() => keepFunded(anchorKeypair().publicKey(), 4000).catch((e) => console.error("anchor XLM", e)));
     // the demo seller restocks as it sells, so a busy hour does not leave the next visitor without a seller
     if (offer.provider === "demo" && offer.currency === "EUR") after(() => topUpEur().catch((e) => console.error("liquidity", e)));
