@@ -67,7 +67,7 @@ const note = "this is not mine";
 const muxed = encodeMuxedAccountToAddress(encodeMuxedAccount(thief.account, "7"));
 for (const [path, b] of Object.entries({
   "xlm": { step: "prepare" }, "payout": { step: "prepare", to: muxed }, "cctp": { step: "prepare", domain: 6, evm: `0x${"1".repeat(40)}` },
-  "dispute": {}, "claim": { action: "claim" }, "evidence": { note }, "tamper": { attack: "forge" }, "med": { note, step: "prepare" },
+  "dispute": {}, "claim": { action: "claim" }, "evidence": { note }, "tamper": { attack: "forge" },
 })) {
   const r = await call("POST", `/api/${path}`, JSON.stringify({ token: thief.token, intentId: id, ...b }), thief.token);
   check(`a stranger calls ${path} on it`, refused(r) && /not your|only the seller|your own/.test(r.t), r);
@@ -85,6 +85,11 @@ const twice = await Promise.all([0, 1].map(() => post("/api/prove-demo", { inten
 check("one payment proven twice at once counts once", twice.filter((r) => r.j.ok).length === 1, twice);
 const again = await post("/api/prove-demo", { intentId: id });
 check("and not again later", refused(again), again);
+// a seller's report of a reversed transfer keeps a buyer out for 30 days, so only that order's seller may file one
+const smear = await call("POST", "/api/med", JSON.stringify({ intentId: id, note }), thief.token);
+const filed = (await call("GET", `/api/med?buyer=${buyer.account}`)).j.reports as unknown[];
+check("a stranger reports the paid order as reversed", refused(smear) && filed.length === 0, [smear, filed]);
+console.log("       answer:", smear.j.error);
 const usdc = (await horizon.loadAccount(buyer.account)).balances.find((b) => "asset_code" in b && b.asset_code === "USDC")?.balance;
 check(`the buyer holds 2 USDC less the fee (${usdc})`, Number(usdc) > 1.9 && Number(usdc) < 2, usdc);
 
